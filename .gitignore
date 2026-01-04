@@ -1,0 +1,16 @@
+*.idx
+*.log
+*.sst
+*.d
+*.o
+*.a
+*.cmake
+compile_commands.json
+.DS_Store
+*.pyc
+__pycache__
+vertex_test_data_*
+vertex_test_wal_*
+.vscode/
+.env
+build/

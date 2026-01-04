@@ -28,12 +28,12 @@ graph TD
         API[KVService] --> Raft[Raft Consensus]
         API --> Storage[Storage Engine]
         
-        Storage --> MemTable[MemTable\n(In-Memory)]
-        Storage --> WAL[Write-Ahead Log\n(Disk)]
+        Storage --> MemTable["MemTable\n(In-Memory)"]
+        Storage --> WAL["Write-Ahead Log\n(Disk)"]
         MemTable -->|Flush| L0[Level 0 SSTables]
         L0 -->|Compaction| L1[Level N SSTables]
         
-        Raft --> Log[Raft Log\n(Replicated)]
+        Raft --> Log["Raft Log\n(Replicated)"]
     end
 ```
 
