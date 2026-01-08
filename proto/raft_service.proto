@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package vertex.raft;
+
+option cc_enable_arenas = true;
+
+// Inter-node Raft consensus RPCs
+service RaftService {
+    // Leader election voting
+    rpc RequestVote(VoteRequest) returns (VoteResponse);
+    
+    // Log replication with bi-directional streaming for efficiency
+    rpc AppendEntries(stream AppendRequest) returns (stream AppendResponse);
+    
+    // Snapshot transfer for log compaction
+    rpc InstallSnapshot(stream SnapshotChunk) returns (SnapshotResponse);
+}
+
+message VoteRequest {
+    uint64 term = 1;
+    uint32 candidate_id = 2;
+    uint64 last_log_index = 3;
+    uint64 last_log_term = 4;
+}
+
+message VoteResponse {
+    uint64 term = 1;
+    bool vote_granted = 2;
+}
+
+message AppendRequest {
+    uint64 term = 1;
+    uint32 leader_id = 2;
+    uint64 prev_log_index = 3;
+    uint64 prev_log_term = 4;
+    repeated LogEntry entries = 5;
+    uint64 leader_commit = 6;
+}
+
+message AppendResponse {
+    uint64 term = 1;
+    bool success = 2;
+    uint64 match_index = 3;
+}
+
+message LogEntry {
+    uint64 term = 1;
+    uint64 index = 2;
+    bytes command = 3;  // Serialized KV operation
+}
+
+message SnapshotChunk {
+    uint64 term = 1;
+    uint32 leader_id = 2;
+    uint64 last_included_index = 3;
+    uint64 last_included_term = 4;
+    uint64 offset = 5;
+    bytes data = 6;
+    bool done = 7;
+}
+
+message SnapshotResponse {
+    uint64 term = 1;
+    bool success = 2;
+}
