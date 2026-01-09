@@ -1,0 +1,128 @@
+#include "raft/Election.h"
+#include "util/Logger.h"
+
+namespace vertex {
+
+Election::Election(uint32_t nodeId, const std::vector<uint32_t> &peerIds)
+    : nodeId_(nodeId), peerIds_(peerIds), rng_(std::random_device{}()) {
+  // Majority needed: (total nodes + 1) / 2
+  // Total nodes = 1 (self) + peers
+  votesNeeded_ = (1 + static_cast<int>(peerIds.size()) + 1) / 2;
+
+  resetTimer();
+}
+
+void Election::resetTimer() {
+  lastReset_ = std::chrono::steady_clock::now();
+  currentTimeout_ = randomizeTimeout();
+}
+
+bool Election::isTimeoutElapsed() const {
+  auto now = std::chrono::steady_clock::now();
+  auto elapsed =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReset_);
+  return elapsed >= currentTimeout_;
+}
+
+std::chrono::milliseconds Election::timeUntilTimeout() const {
+  auto now = std::chrono::steady_clock::now();
+  auto elapsed =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReset_);
+
+  if (elapsed >= currentTimeout_) {
+    return std::chrono::milliseconds(0);
+  }
+
+  return currentTimeout_ - elapsed;
+}
+
+bool Election::startElection(uint64_t newTerm, uint64_t lastLogIndex,
+                             uint64_t lastLogTerm,
+                             const VoteCallback &requestVote) {
+  resetVotes();
+  votedForSelf(); // Vote for ourselves
+
+  LOG_INFO << "Starting election for term " << newTerm;
+
+  // Request votes from all peers
+  for (uint32_t peerId : peerIds_) {
+    bool granted = requestVote(peerId, newTerm, lastLogIndex, lastLogTerm);
+    recordVote(granted);
+
+    if (hasWonElection()) {
+      LOG_INFO << "Won election for term " << newTerm << " with "
+               << votesReceived_.load() << " votes";
+      return true;
+    }
+  }
+
+  bool won = hasWonElection();
+  if (won) {
+    LOG_INFO << "Won election for term " << newTerm;
+  } else {
+    LOG_INFO << "Election for term " << newTerm << " failed, got "
+             << votesReceived_.load() << " of " << votesNeeded_ << " needed";
+  }
+
+  return won;
+}
+
+std::pair<bool, uint64_t>
+Election::handleVoteRequest(uint64_t candidateTerm, uint32_t candidateId,
+                            uint64_t candidateLastLogIndex,
+                            uint64_t candidateLastLogTerm, uint64_t currentTerm,
+                            std::optional<uint32_t> &votedFor,
+                            bool myLogIsAsUpToDate) {
+  // Rule 1: If candidate's term is less than ours, reject
+  if (candidateTerm < currentTerm) {
+    LOG_DEBUG << "Rejecting vote for " << candidateId << ": term "
+              << candidateTerm << " < " << currentTerm;
+    return {false, currentTerm};
+  }
+
+  // Rule 2: If we already voted for someone else this term, reject
+  if (votedFor.has_value() && votedFor.value() != candidateId) {
+    LOG_DEBUG << "Rejecting vote for " << candidateId << ": already voted for "
+              << votedFor.value();
+    return {false, currentTerm};
+  }
+
+  // Rule 3: Check if candidate's log is at least as up-to-date as ours
+  if (myLogIsAsUpToDate) {
+    LOG_DEBUG << "Rejecting vote for " << candidateId
+              << ": our log is more up-to-date";
+    return {false, currentTerm};
+  }
+
+  // Grant vote
+  votedFor = candidateId;
+  resetTimer(); // Reset election timer on granting vote
+
+  LOG_DEBUG << "Granted vote to " << candidateId << " for term "
+            << candidateTerm;
+  return {true, candidateTerm};
+}
+
+void Election::recordVote(bool granted) {
+  if (granted) {
+    votesReceived_.fetch_add(1);
+  }
+}
+
+bool Election::hasWonElection() const {
+  return votesReceived_.load() >= votesNeeded_;
+}
+
+void Election::resetVotes() { votesReceived_ = 0; }
+
+void Election::setTimeoutRange(int minMs, int maxMs) {
+  minTimeoutMs_ = minMs;
+  maxTimeoutMs_ = maxMs;
+}
+
+std::chrono::milliseconds Election::randomizeTimeout() {
+  std::uniform_int_distribution<int> dist(minTimeoutMs_, maxTimeoutMs_);
+  return std::chrono::milliseconds(dist(rng_));
+}
+
+} // namespace vertex

@@ -1,0 +1,81 @@
+services:
+  node1:
+    build: .
+    container_name: vertex-node1
+    environment:
+      - VERTEX_NODE_ID=1
+      - VERTEX_LISTEN_ADDR=0.0.0.0:7070
+      - VERTEX_PEERS=2:node2:7070,3:node3:7070
+      - VERTEX_DATA_DIR=/var/vertex/data
+      - VERTEX_WAL_DIR=/var/vertex/wal
+      - VERTEX_LOG_LEVEL=INFO
+      - VERTEX_MEMTABLE_SIZE_MB=32
+      - VERTEX_ELECTION_TIMEOUT_MIN_MS=150
+      - VERTEX_ELECTION_TIMEOUT_MAX_MS=500
+      - VERTEX_HEARTBEAT_MS=50
+    volumes:
+      - node1-data:/var/vertex/data
+      - node1-wal:/var/vertex/wal
+    ports:
+      - "7071:7070"
+    networks:
+      - vertex-net
+    restart: unless-stopped
+
+  node2:
+    build: .
+    container_name: vertex-node2
+    environment:
+      - VERTEX_NODE_ID=2
+      - VERTEX_LISTEN_ADDR=0.0.0.0:7070
+      - VERTEX_PEERS=1:node1:7070,3:node3:7070
+      - VERTEX_DATA_DIR=/var/vertex/data
+      - VERTEX_WAL_DIR=/var/vertex/wal
+      - VERTEX_LOG_LEVEL=INFO
+      - VERTEX_MEMTABLE_SIZE_MB=32
+    volumes:
+      - node2-data:/var/vertex/data
+      - node2-wal:/var/vertex/wal
+    ports:
+      - "7072:7070"
+    networks:
+      - vertex-net
+    restart: unless-stopped
+    depends_on:
+      - node1
+
+  node3:
+    build: .
+    container_name: vertex-node3
+    environment:
+      - VERTEX_NODE_ID=3
+      - VERTEX_LISTEN_ADDR=0.0.0.0:7070
+      - VERTEX_PEERS=1:node1:7070,2:node2:7070
+      - VERTEX_DATA_DIR=/var/vertex/data
+      - VERTEX_WAL_DIR=/var/vertex/wal
+      - VERTEX_LOG_LEVEL=INFO
+      - VERTEX_MEMTABLE_SIZE_MB=32
+    volumes:
+      - node3-data:/var/vertex/data
+      - node3-wal:/var/vertex/wal
+    ports:
+      - "7073:7070"
+    networks:
+      - vertex-net
+    restart: unless-stopped
+    depends_on:
+      - node1
+      - node2
+
+volumes:
+  node1-data:
+  node1-wal:
+  node2-data:
+  node2-wal:
+  node3-data:
+  node3-wal:
+
+
+networks:
+  vertex-net:
+    driver: bridge
