@@ -1,0 +1,5 @@
+flask>=2.0.0
+flask-cors>=3.0.0
+grpcio>=1.50.0
+grpcio-tools>=1.50.0
+protobuf>=4.0.0
