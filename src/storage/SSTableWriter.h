@@ -90,6 +90,11 @@ public:
   // Finalize and close the file
   void finish();
 
+  // Discard the table without installing it, removing the temp file. Used when
+  // a compaction merge yields no entries, where installing a zero-entry
+  // SSTable would serve no purpose.
+  void abandon();
+
   // Get path of the written file
   std::string path() const { return path_; }
   uint32_t entryCount() const { return entryCount_; }

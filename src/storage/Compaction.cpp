@@ -5,51 +5,85 @@
 #include <filesystem>
 #include <queue>
 #include <thread>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
 namespace vertex {
 
-Compaction::Compaction(const std::string &dataDir, int sizeMultiplier)
-    : dataDir_(dataDir), sizeMultiplier_(sizeMultiplier) {
+Compaction::Compaction(const std::string &dataDir, int sizeMultiplier,
+                       size_t baseLevelSize)
+    : dataDir_(dataDir), sizeMultiplier_(sizeMultiplier),
+      baseLevelSize_(baseLevelSize) {
   fs::create_directories(dataDir);
 
   // Ensure at least one level exists
   levels_.resize(1);
 
-  // Scan for existing SSTables
+  // Collect paths first and sort them. directory_iterator order is
+  // unspecified, and level 0 ordering decides which version of a key wins.
+  std::vector<std::string> paths;
   for (const auto &entry : fs::directory_iterator(dataDir)) {
-    if (entry.path().extension() == ".sst") {
-      std::string filename = entry.path().stem().string();
+    const auto &path = entry.path();
 
-      // Parse level from filename (format: level_id.sst)
-      size_t underscore = filename.find('_');
-      int level = 0;
-      uint64_t fileId = 0;
+    // Leftover temp files are the remains of a crash mid-write. They were
+    // never installed, so nothing references them.
+    if (path.extension() == ".tmp") {
+      LOG_INFO << "Removing abandoned SSTable temp file: " << path;
+      std::error_code ec;
+      fs::remove(path, ec);
+      continue;
+    }
 
+    if (path.extension() == ".sst") {
+      paths.push_back(path.string());
+    }
+  }
+  std::sort(paths.begin(), paths.end());
+
+  for (const auto &path : paths) {
+    std::string filename = fs::path(path).stem().string();
+
+    // Parse level from filename (format: level_id.sst)
+    size_t underscore = filename.find('_');
+    int level = 0;
+    uint64_t fileId = 0;
+
+    try {
       if (underscore != std::string::npos) {
         level = std::stoi(filename.substr(0, underscore));
         fileId = std::stoull(filename.substr(underscore + 1));
       } else {
         fileId = std::stoull(filename);
       }
-
-      // Track highest file ID
-      nextFileId_ = std::max(nextFileId_.load(), fileId + 1);
-
-      // Ensure level vector is large enough
-      while (levels_.size() <= static_cast<size_t>(level)) {
-        levels_.push_back({});
-      }
-
-      try {
-        auto reader = std::make_shared<SSTableReader>(entry.path().string());
-        levels_[level].push_back(reader);
-      } catch (const std::exception &e) {
-        LOG_WARN << "Failed to load SSTable " << entry.path() << ": "
-                 << e.what();
-      }
+    } catch (const std::exception &e) {
+      LOG_WARN << "Skipping SSTable with unparseable name: " << path;
+      continue;
     }
+
+    if (level < 0) {
+      LOG_WARN << "Skipping SSTable with negative level: " << path;
+      continue;
+    }
+
+    // Track highest file ID
+    nextFileId_ = std::max(nextFileId_.load(), fileId + 1);
+
+    // Ensure level vector is large enough
+    while (levels_.size() <= static_cast<size_t>(level)) {
+      levels_.push_back({});
+    }
+
+    try {
+      auto reader = std::make_shared<SSTableReader>(path);
+      levels_[level].push_back(reader);
+    } catch (const std::exception &e) {
+      LOG_WARN << "Failed to load SSTable " << path << ": " << e.what();
+    }
+  }
+
+  for (size_t i = 0; i < levels_.size(); ++i) {
+    sortLevelLocked(static_cast<int>(i));
   }
 
   LOG_INFO << "Compaction initialized with " << totalSSTables()
@@ -57,6 +91,58 @@ Compaction::Compaction(const std::string &dataDir, int sizeMultiplier)
 }
 
 Compaction::~Compaction() { stopBackgroundCompaction(); }
+
+void Compaction::sortLevelLocked(int level) {
+  if (static_cast<size_t>(level) >= levels_.size()) {
+    return;
+  }
+
+  auto &tables = levels_[level];
+
+  if (level == 0) {
+    // Level 0 tables have overlapping key ranges, so a lookup must consult
+    // them newest-first and stop at the first hit. maxSequence is the true
+    // recency order and, unlike insertion order, survives a restart.
+    std::sort(tables.begin(), tables.end(),
+              [](const std::shared_ptr<SSTableReader> &a,
+                 const std::shared_ptr<SSTableReader> &b) {
+                if (a->maxSequence() != b->maxSequence()) {
+                  return a->maxSequence() > b->maxSequence();
+                }
+                return a->path() > b->path();
+              });
+  } else {
+    // Deeper levels hold non-overlapping ranges, so key order is enough.
+    std::sort(tables.begin(), tables.end(),
+              [](const std::shared_ptr<SSTableReader> &a,
+                 const std::shared_ptr<SSTableReader> &b) {
+                if (a->firstKey() != b->firstKey()) {
+                  return a->firstKey() < b->firstKey();
+                }
+                return a->path() < b->path();
+              });
+  }
+}
+
+void Compaction::removeFromLevelLocked(
+    int level, const std::vector<std::shared_ptr<SSTableReader>> &victims) {
+  if (static_cast<size_t>(level) >= levels_.size()) {
+    return;
+  }
+
+  std::unordered_set<const SSTableReader *> victimSet;
+  victimSet.reserve(victims.size());
+  for (const auto &v : victims) {
+    victimSet.insert(v.get());
+  }
+
+  auto &tables = levels_[level];
+  tables.erase(std::remove_if(tables.begin(), tables.end(),
+                              [&](const std::shared_ptr<SSTableReader> &t) {
+                                return victimSet.count(t.get()) > 0;
+                              }),
+               tables.end());
+}
 
 void Compaction::addSSTable(std::shared_ptr<SSTableReader> sst, int level) {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -66,6 +152,8 @@ void Compaction::addSSTable(std::shared_ptr<SSTableReader> sst, int level) {
   }
 
   levels_[level].push_back(sst);
+  sortLevelLocked(level);
+
   LOG_DEBUG << "Added SSTable to level " << level
             << ", total: " << levels_[level].size();
 }
@@ -75,7 +163,8 @@ std::vector<std::shared_ptr<SSTableReader>> Compaction::getAllSSTables() const {
 
   std::vector<std::shared_ptr<SSTableReader>> result;
 
-  // Return in order from level 0 (newest) to highest level (oldest)
+  // Newest data first: level 0 (already ordered newest-first) then deeper
+  // levels, which hold progressively older data. Callers take the first hit.
   for (const auto &level : levels_) {
     for (const auto &sst : level) {
       result.push_back(sst);
@@ -89,7 +178,7 @@ std::vector<std::shared_ptr<SSTableReader>>
 Compaction::getLevel(int level) const {
   std::lock_guard<std::mutex> lock(mutex_);
 
-  if (static_cast<size_t>(level) >= levels_.size()) {
+  if (level < 0 || static_cast<size_t>(level) >= levels_.size()) {
     return {};
   }
 
@@ -108,7 +197,11 @@ bool Compaction::needsCompaction() const {
   for (size_t i = 1; i < levels_.size(); ++i) {
     size_t levelSize = 0;
     for (const auto &sst : levels_[i]) {
-      levelSize += fs::file_size(sst->path());
+      // Size is cached in the reader at open time. It used to come from
+      // fs::file_size() with no error_code, which throws if the file has just
+      // been unlinked -- inside the background thread, killing compaction for
+      // the lifetime of the process.
+      levelSize += sst->fileSize();
     }
 
     if (levelSize > maxLevelSize(static_cast<int>(i))) {
@@ -120,6 +213,19 @@ bool Compaction::needsCompaction() const {
 }
 
 void Compaction::runCompaction() {
+  // Only one compaction at a time; the background loop and a manual compact()
+  // could otherwise pick the same inputs and merge them twice.
+  bool expected = false;
+  if (!compactionInProgress_.compare_exchange_strong(expected, true)) {
+    LOG_DEBUG << "Compaction already in progress, skipping";
+    return;
+  }
+
+  struct Guard {
+    std::atomic<bool> &flag;
+    ~Guard() { flag.store(false); }
+  } guard{compactionInProgress_};
+
   // Find which level needs compaction
   int levelToCompact = -1;
 
@@ -132,7 +238,7 @@ void Compaction::runCompaction() {
       for (size_t i = 1; i < levels_.size(); ++i) {
         size_t levelSize = 0;
         for (const auto &sst : levels_[i]) {
-          levelSize += fs::file_size(sst->path());
+          levelSize += sst->fileSize();
         }
 
         if (levelSize > maxLevelSize(static_cast<int>(i))) {
@@ -153,6 +259,8 @@ void Compaction::compactLevel(int level) {
 
   std::vector<std::shared_ptr<SSTableReader>> inputs;
   std::vector<std::shared_ptr<SSTableReader>> targetLevelInputs;
+  int targetLevel = level + 1;
+  bool dropTombstones = false;
 
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -167,8 +275,20 @@ void Compaction::compactLevel(int level) {
     // next level
     inputs = levels_[level];
 
-    if (static_cast<size_t>(level + 1) < levels_.size()) {
-      targetLevelInputs = levels_[level + 1];
+    if (static_cast<size_t>(targetLevel) < levels_.size()) {
+      targetLevelInputs = levels_[targetLevel];
+    }
+
+    // A tombstone may only be discarded once no deeper level can still hold an
+    // older version of that key -- otherwise dropping it resurrects the value.
+    // The old rule (targetLevel < 2) dropped tombstones at level 2 regardless
+    // of what lived below.
+    dropTombstones = true;
+    for (size_t i = targetLevel + 1; i < levels_.size(); ++i) {
+      if (!levels_[i].empty()) {
+        dropTombstones = false;
+        break;
+      }
     }
   }
 
@@ -181,37 +301,49 @@ void Compaction::compactLevel(int level) {
   if (allInputs.empty())
     return;
 
-  // Create merged SSTable
-  std::string outputPath = mergeSSTablesFiles(allInputs, level + 1);
-
-  if (outputPath.empty()) {
-    LOG_ERROR << "Compaction failed for level " << level;
-    return;
-  }
+  // Create merged SSTable. This runs without the lock held, so flushes can
+  // continue to add tables to level 0 while it works.
+  std::string outputPath =
+      mergeSSTablesFiles(allInputs, targetLevel, dropTombstones);
 
   // Update level structure
   {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // Clear compacted levels
-    levels_[level].clear();
-    if (static_cast<size_t>(level + 1) < levels_.size()) {
-      levels_[level + 1].clear();
-    } else {
+    while (levels_.size() <= static_cast<size_t>(targetLevel)) {
       levels_.push_back({});
     }
 
-    // Add new SSTable to target level
-    try {
-      auto newReader = std::make_shared<SSTableReader>(outputPath);
-      levels_[level + 1].push_back(newReader);
-    } catch (const std::exception &e) {
-      LOG_ERROR << "Failed to open compacted SSTable: " << e.what();
-      return;
+    // Remove exactly the tables we merged, by identity. This used to clear()
+    // the whole level, which silently discarded any SSTable a concurrent flush
+    // had added during the merge -- straight data loss.
+    removeFromLevelLocked(level, inputs);
+    removeFromLevelLocked(targetLevel, targetLevelInputs);
+
+    if (!outputPath.empty()) {
+      try {
+        auto newReader = std::make_shared<SSTableReader>(outputPath);
+        levels_[targetLevel].push_back(newReader);
+        sortLevelLocked(targetLevel);
+      } catch (const std::exception &e) {
+        // The inputs are still registered at this point only if we bail before
+        // removing them, so put them back rather than losing them.
+        LOG_ERROR << "Failed to open compacted SSTable: " << e.what();
+        for (const auto &sst : inputs) {
+          levels_[level].push_back(sst);
+        }
+        for (const auto &sst : targetLevelInputs) {
+          levels_[targetLevel].push_back(sst);
+        }
+        sortLevelLocked(level);
+        sortLevelLocked(targetLevel);
+        return;
+      }
     }
   }
 
-  // Delete old SSTables
+  // Delete old SSTables. Readers that already hold one keep their descriptor
+  // open, so an in-flight read is unaffected by the unlink.
   for (const auto &sst : allInputs) {
     std::error_code ec;
     fs::remove(sst->path(), ec);
@@ -224,82 +356,83 @@ void Compaction::compactLevel(int level) {
 }
 
 std::string Compaction::mergeSSTablesFiles(
-    const std::vector<std::shared_ptr<SSTableReader>> &inputs,
-    int targetLevel) {
+    const std::vector<std::shared_ptr<SSTableReader>> &inputs, int targetLevel,
+    bool dropTombstones) {
   if (inputs.empty())
     return "";
 
   std::string outputPath = nextSSTablePath(targetLevel);
   SSTableWriter writer(outputPath);
 
-  // Use a priority queue to merge sorted sequences
-  // Store index and entry instead of iterator to avoid default ctor issue
+  // Streaming k-way merge. The previous version read every entry of every
+  // input fully into memory first, so peak usage was the size of the whole
+  // compaction -- unbounded for an LSM. Iterators hold one block each.
+  std::vector<SSTableReader::Iterator> iters;
+  iters.reserve(inputs.size());
+  for (const auto &sst : inputs) {
+    iters.push_back(sst->begin());
+  }
+
   struct HeapEntry {
-    SSTableEntry entry;
+    std::string key;
+    uint64_t sequenceNumber;
     size_t sourceIdx;
-    size_t entryIdx;
 
     bool operator>(const HeapEntry &other) const {
-      if (entry.key != other.entry.key) {
-        return entry.key > other.entry.key;
+      if (key != other.key) {
+        return key > other.key;
       }
-      // For same key, prefer higher sequence number (newer)
-      return entry.sequenceNumber < other.entry.sequenceNumber;
+      // Same key: the newest version must pop first so the dedup below keeps
+      // it and discards the rest.
+      return sequenceNumber < other.sequenceNumber;
     }
   };
 
-  // Read all entries from all SSTables into memory for merging
-  std::vector<std::vector<SSTableEntry>> allEntries;
-  allEntries.reserve(inputs.size());
-
-  for (const auto &sst : inputs) {
-    std::vector<SSTableEntry> entries;
-    for (auto iter = sst->begin(); iter.valid(); iter.next()) {
-      entries.push_back(iter.entry());
-    }
-    allEntries.push_back(std::move(entries));
-  }
-
-  std::priority_queue<HeapEntry, std::vector<HeapEntry>,
-                      std::greater<HeapEntry>>
+  std::priority_queue<HeapEntry, std::vector<HeapEntry>, std::greater<HeapEntry>>
       heap;
 
-  // Initialize heap with first entry from each SSTable
-  for (size_t i = 0; i < allEntries.size(); ++i) {
-    if (!allEntries[i].empty()) {
-      HeapEntry he;
-      he.entry = allEntries[i][0];
-      he.sourceIdx = i;
-      he.entryIdx = 0;
-      heap.push(he);
+  auto pushFrom = [&](size_t idx) {
+    if (iters[idx].valid()) {
+      auto e = iters[idx].entry();
+      heap.push(HeapEntry{e.key, e.sequenceNumber, idx});
     }
+  };
+
+  for (size_t i = 0; i < iters.size(); ++i) {
+    pushFrom(i);
   }
 
+  bool haveLastKey = false;
   std::string lastKey;
+  uint64_t entriesWritten = 0;
 
   while (!heap.empty()) {
     HeapEntry top = heap.top();
     heap.pop();
 
-    // Skip duplicate keys (keep only newest version)
-    if (top.entry.key != lastKey) {
-      // Skip tombstones in higher levels (they can be garbage collected)
-      if (!top.entry.deleted || targetLevel < 2) {
-        writer.add(top.entry.key, top.entry.value, top.entry.sequenceNumber,
-                   top.entry.deleted);
+    SSTableEntry entry = iters[top.sourceIdx].entry();
+
+    // Only the first occurrence of a key survives, and the heap ordering
+    // guarantees that is the newest version.
+    if (!haveLastKey || entry.key != lastKey) {
+      if (!entry.deleted || !dropTombstones) {
+        writer.add(entry.key, entry.value, entry.sequenceNumber, entry.deleted);
+        entriesWritten++;
       }
-      lastKey = top.entry.key;
+      lastKey = entry.key;
+      haveLastKey = true;
     }
 
-    // Advance to next entry and re-add to heap
-    size_t nextIdx = top.entryIdx + 1;
-    if (nextIdx < allEntries[top.sourceIdx].size()) {
-      HeapEntry nextEntry;
-      nextEntry.entry = allEntries[top.sourceIdx][nextIdx];
-      nextEntry.sourceIdx = top.sourceIdx;
-      nextEntry.entryIdx = nextIdx;
-      heap.push(nextEntry);
-    }
+    iters[top.sourceIdx].next();
+    pushFrom(top.sourceIdx);
+  }
+
+  if (entriesWritten == 0) {
+    // Everything merged away (all tombstones at the deepest level). Installing
+    // an empty SSTable would achieve nothing.
+    writer.abandon();
+    LOG_INFO << "Compaction produced no entries; no SSTable written";
+    return "";
   }
 
   writer.finish();
@@ -318,7 +451,7 @@ size_t Compaction::maxLevelSize(int level) const {
   if (level == 0)
     return 0; // Level 0 uses count threshold, not size
 
-  size_t size = kBaseLevelSize;
+  size_t size = baseLevelSize_;
   for (int i = 1; i < level; ++i) {
     size *= sizeMultiplier_;
   }
@@ -343,10 +476,22 @@ void Compaction::startBackgroundCompaction() {
 
   compactionPool_->submit([this]() {
     while (running_) {
-      if (needsCompaction()) {
-        runCompaction();
+      // An escaping exception here used to kill the compaction thread for the
+      // remaining life of the process, silently.
+      try {
+        if (needsCompaction()) {
+          runCompaction();
+        }
+      } catch (const std::exception &e) {
+        LOG_ERROR << "Compaction cycle failed: " << e.what();
+      } catch (...) {
+        LOG_ERROR << "Compaction cycle failed with unknown exception";
       }
-      std::this_thread::sleep_for(std::chrono::seconds(1));
+
+      // Wake often enough to notice a shutdown promptly.
+      for (int i = 0; i < 10 && running_; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
     }
   });
 

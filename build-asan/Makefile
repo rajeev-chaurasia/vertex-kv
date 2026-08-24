@@ -263,6 +263,19 @@ test_sstable/fast:
 .PHONY : test_sstable/fast
 
 #=============================================================================
+# Target rules for targets named test_compaction
+
+# Build rule for target.
+test_compaction: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test_compaction
+.PHONY : test_compaction
+
+# fast build rule for target.
+test_compaction/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/build
+.PHONY : test_compaction/fast
+
+#=============================================================================
 # Target rules for targets named test_raft_log
 
 # Build rule for target.
@@ -1025,6 +1038,30 @@ tests/unit/test_bloom_filter.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_bloom_filter.dir/build.make CMakeFiles/test_bloom_filter.dir/tests/unit/test_bloom_filter.cpp.s
 .PHONY : tests/unit/test_bloom_filter.cpp.s
 
+tests/unit/test_compaction.o: tests/unit/test_compaction.cpp.o
+.PHONY : tests/unit/test_compaction.o
+
+# target to build an object file
+tests/unit/test_compaction.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/tests/unit/test_compaction.cpp.o
+.PHONY : tests/unit/test_compaction.cpp.o
+
+tests/unit/test_compaction.i: tests/unit/test_compaction.cpp.i
+.PHONY : tests/unit/test_compaction.i
+
+# target to preprocess a source file
+tests/unit/test_compaction.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/tests/unit/test_compaction.cpp.i
+.PHONY : tests/unit/test_compaction.cpp.i
+
+tests/unit/test_compaction.s: tests/unit/test_compaction.cpp.s
+.PHONY : tests/unit/test_compaction.s
+
+# target to generate assembly for a file
+tests/unit/test_compaction.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/tests/unit/test_compaction.cpp.s
+.PHONY : tests/unit/test_compaction.cpp.s
+
 tests/unit/test_memtable.o: tests/unit/test_memtable.cpp.o
 .PHONY : tests/unit/test_memtable.o
 
@@ -1140,6 +1177,7 @@ help:
 	@echo "... gtest"
 	@echo "... gtest_main"
 	@echo "... test_bloom_filter"
+	@echo "... test_compaction"
 	@echo "... test_memtable"
 	@echo "... test_raft_log"
 	@echo "... test_sstable"
@@ -1232,6 +1270,9 @@ help:
 	@echo "... tests/unit/test_bloom_filter.o"
 	@echo "... tests/unit/test_bloom_filter.i"
 	@echo "... tests/unit/test_bloom_filter.s"
+	@echo "... tests/unit/test_compaction.o"
+	@echo "... tests/unit/test_compaction.i"
+	@echo "... tests/unit/test_compaction.s"
 	@echo "... tests/unit/test_memtable.o"
 	@echo "... tests/unit/test_memtable.i"
 	@echo "... tests/unit/test_memtable.s"

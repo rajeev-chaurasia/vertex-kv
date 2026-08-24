@@ -1,7 +1,8 @@
-BloomFilterTest 2 0.269105
-MemTableTest 2 0.279788
-WALTest 2 0.641487
-SSTableTest 2 0.3933
-RaftLogTest 2 0.235974
-StorageEngineTest 2 2.74773
+BloomFilterTest 3 0.370646
+MemTableTest 3 0.181508
+WALTest 3 0.438024
+SSTableTest 3 0.313778
+RaftLogTest 3 0.185683
+StorageEngineTest 3 1.70545
+CompactionTest 1 1.04036
 ---

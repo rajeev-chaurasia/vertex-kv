@@ -149,6 +149,10 @@ if(BUILD_TESTS)
     target_link_libraries(test_sstable PRIVATE vertex_core gtest_main)
     add_test(NAME SSTableTest COMMAND test_sstable)
     
+    add_executable(test_compaction tests/unit/test_compaction.cpp)
+    target_link_libraries(test_compaction PRIVATE vertex_core gtest_main)
+    add_test(NAME CompactionTest COMMAND test_compaction)
+    
     add_executable(test_raft_log tests/unit/test_raft_log.cpp)
     target_link_libraries(test_raft_log PRIVATE vertex_core gtest_main)
     add_test(NAME RaftLogTest COMMAND test_raft_log)

@@ -5,6 +5,7 @@
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/test_memtable.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/test_wal.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/test_sstable.dir
+/Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/test_compaction.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/test_raft_log.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/test_storage_engine.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-asan/CMakeFiles/bench_throughput.dir

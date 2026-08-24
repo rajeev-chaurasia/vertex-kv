@@ -70,6 +70,7 @@ all: CMakeFiles/test_bloom_filter.dir/all
 all: CMakeFiles/test_memtable.dir/all
 all: CMakeFiles/test_wal.dir/all
 all: CMakeFiles/test_sstable.dir/all
+all: CMakeFiles/test_compaction.dir/all
 all: CMakeFiles/test_raft_log.dir/all
 all: CMakeFiles/test_storage_engine.dir/all
 all: CMakeFiles/bench_throughput.dir/all
@@ -84,6 +85,7 @@ codegen: CMakeFiles/test_bloom_filter.dir/codegen
 codegen: CMakeFiles/test_memtable.dir/codegen
 codegen: CMakeFiles/test_wal.dir/codegen
 codegen: CMakeFiles/test_sstable.dir/codegen
+codegen: CMakeFiles/test_compaction.dir/codegen
 codegen: CMakeFiles/test_raft_log.dir/codegen
 codegen: CMakeFiles/test_storage_engine.dir/codegen
 codegen: CMakeFiles/bench_throughput.dir/codegen
@@ -102,6 +104,7 @@ clean: CMakeFiles/test_bloom_filter.dir/clean
 clean: CMakeFiles/test_memtable.dir/clean
 clean: CMakeFiles/test_wal.dir/clean
 clean: CMakeFiles/test_sstable.dir/clean
+clean: CMakeFiles/test_compaction.dir/clean
 clean: CMakeFiles/test_raft_log.dir/clean
 clean: CMakeFiles/test_storage_engine.dir/clean
 clean: CMakeFiles/bench_throughput.dir/clean
@@ -181,7 +184,7 @@ _deps/googletest-build/googletest/clean: _deps/googletest-build/googletest/CMake
 CMakeFiles/vertex_proto.dir/all:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_proto.dir/build.make CMakeFiles/vertex_proto.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_proto.dir/build.make CMakeFiles/vertex_proto.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=46,47,48,49,50,51,52 "Built target vertex_proto"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=48,49,50,51,52,53,54 "Built target vertex_proto"
 .PHONY : CMakeFiles/vertex_proto.dir/all
 
 # Build rule for subdir invocation for target.
@@ -198,7 +201,7 @@ vertex_proto: CMakeFiles/vertex_proto.dir/rule
 # codegen rule for target.
 CMakeFiles/vertex_proto.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_proto.dir/build.make CMakeFiles/vertex_proto.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=46,47,48,49,50,51,52 "Finished codegen for target vertex_proto"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=48,49,50,51,52,53,54 "Finished codegen for target vertex_proto"
 .PHONY : CMakeFiles/vertex_proto.dir/codegen
 
 # clean rule for target.
@@ -213,7 +216,7 @@ CMakeFiles/vertex_proto.dir/clean:
 CMakeFiles/vertex_core.dir/all: CMakeFiles/vertex_proto.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_core.dir/build.make CMakeFiles/vertex_core.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_core.dir/build.make CMakeFiles/vertex_core.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45 "Built target vertex_core"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47 "Built target vertex_core"
 .PHONY : CMakeFiles/vertex_core.dir/all
 
 # Build rule for subdir invocation for target.
@@ -230,7 +233,7 @@ vertex_core: CMakeFiles/vertex_core.dir/rule
 # codegen rule for target.
 CMakeFiles/vertex_core.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_core.dir/build.make CMakeFiles/vertex_core.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45 "Finished codegen for target vertex_core"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47 "Finished codegen for target vertex_core"
 .PHONY : CMakeFiles/vertex_core.dir/codegen
 
 # clean rule for target.
@@ -246,7 +249,7 @@ CMakeFiles/vertex-kv.dir/all: CMakeFiles/vertex_core.dir/all
 CMakeFiles/vertex-kv.dir/all: CMakeFiles/vertex_proto.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex-kv.dir/build.make CMakeFiles/vertex-kv.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex-kv.dir/build.make CMakeFiles/vertex-kv.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=23,24 "Built target vertex-kv"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=25,26 "Built target vertex-kv"
 .PHONY : CMakeFiles/vertex-kv.dir/all
 
 # Build rule for subdir invocation for target.
@@ -263,7 +266,7 @@ vertex-kv: CMakeFiles/vertex-kv.dir/rule
 # codegen rule for target.
 CMakeFiles/vertex-kv.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex-kv.dir/build.make CMakeFiles/vertex-kv.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=23,24 "Finished codegen for target vertex-kv"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=25,26 "Finished codegen for target vertex-kv"
 .PHONY : CMakeFiles/vertex-kv.dir/codegen
 
 # clean rule for target.
@@ -316,7 +319,7 @@ CMakeFiles/test_memtable.dir/all: _deps/googletest-build/googletest/CMakeFiles/g
 CMakeFiles/test_memtable.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_memtable.dir/build.make CMakeFiles/test_memtable.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_memtable.dir/build.make CMakeFiles/test_memtable.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=13,14 "Built target test_memtable"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=15,16 "Built target test_memtable"
 .PHONY : CMakeFiles/test_memtable.dir/all
 
 # Build rule for subdir invocation for target.
@@ -333,7 +336,7 @@ test_memtable: CMakeFiles/test_memtable.dir/rule
 # codegen rule for target.
 CMakeFiles/test_memtable.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_memtable.dir/build.make CMakeFiles/test_memtable.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=13,14 "Finished codegen for target test_memtable"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=15,16 "Finished codegen for target test_memtable"
 .PHONY : CMakeFiles/test_memtable.dir/codegen
 
 # clean rule for target.
@@ -351,7 +354,7 @@ CMakeFiles/test_wal.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.
 CMakeFiles/test_wal.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_wal.dir/build.make CMakeFiles/test_wal.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_wal.dir/build.make CMakeFiles/test_wal.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=21,22 "Built target test_wal"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=23,24 "Built target test_wal"
 .PHONY : CMakeFiles/test_wal.dir/all
 
 # Build rule for subdir invocation for target.
@@ -368,7 +371,7 @@ test_wal: CMakeFiles/test_wal.dir/rule
 # codegen rule for target.
 CMakeFiles/test_wal.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_wal.dir/build.make CMakeFiles/test_wal.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=21,22 "Finished codegen for target test_wal"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=23,24 "Finished codegen for target test_wal"
 .PHONY : CMakeFiles/test_wal.dir/codegen
 
 # clean rule for target.
@@ -386,7 +389,7 @@ CMakeFiles/test_sstable.dir/all: _deps/googletest-build/googletest/CMakeFiles/gt
 CMakeFiles/test_sstable.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_sstable.dir/build.make CMakeFiles/test_sstable.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_sstable.dir/build.make CMakeFiles/test_sstable.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=17,18 "Built target test_sstable"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=19,20 "Built target test_sstable"
 .PHONY : CMakeFiles/test_sstable.dir/all
 
 # Build rule for subdir invocation for target.
@@ -403,13 +406,48 @@ test_sstable: CMakeFiles/test_sstable.dir/rule
 # codegen rule for target.
 CMakeFiles/test_sstable.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_sstable.dir/build.make CMakeFiles/test_sstable.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=17,18 "Finished codegen for target test_sstable"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=19,20 "Finished codegen for target test_sstable"
 .PHONY : CMakeFiles/test_sstable.dir/codegen
 
 # clean rule for target.
 CMakeFiles/test_sstable.dir/clean:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_sstable.dir/build.make CMakeFiles/test_sstable.dir/clean
 .PHONY : CMakeFiles/test_sstable.dir/clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/test_compaction.dir
+
+# All Build rule for target.
+CMakeFiles/test_compaction.dir/all: CMakeFiles/vertex_core.dir/all
+CMakeFiles/test_compaction.dir/all: CMakeFiles/vertex_proto.dir/all
+CMakeFiles/test_compaction.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest.dir/all
+CMakeFiles/test_compaction.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=13,14 "Built target test_compaction"
+.PHONY : CMakeFiles/test_compaction.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/test_compaction.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles 34
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/test_compaction.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles 0
+.PHONY : CMakeFiles/test_compaction.dir/rule
+
+# Convenience name for target.
+test_compaction: CMakeFiles/test_compaction.dir/rule
+.PHONY : test_compaction
+
+# codegen rule for target.
+CMakeFiles/test_compaction.dir/codegen:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/codegen
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=13,14 "Finished codegen for target test_compaction"
+.PHONY : CMakeFiles/test_compaction.dir/codegen
+
+# clean rule for target.
+CMakeFiles/test_compaction.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_compaction.dir/build.make CMakeFiles/test_compaction.dir/clean
+.PHONY : CMakeFiles/test_compaction.dir/clean
 
 #=============================================================================
 # Target rules for target CMakeFiles/test_raft_log.dir
@@ -421,7 +459,7 @@ CMakeFiles/test_raft_log.dir/all: _deps/googletest-build/googletest/CMakeFiles/g
 CMakeFiles/test_raft_log.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_log.dir/build.make CMakeFiles/test_raft_log.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_log.dir/build.make CMakeFiles/test_raft_log.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=15,16 "Built target test_raft_log"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=17,18 "Built target test_raft_log"
 .PHONY : CMakeFiles/test_raft_log.dir/all
 
 # Build rule for subdir invocation for target.
@@ -438,7 +476,7 @@ test_raft_log: CMakeFiles/test_raft_log.dir/rule
 # codegen rule for target.
 CMakeFiles/test_raft_log.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_log.dir/build.make CMakeFiles/test_raft_log.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=15,16 "Finished codegen for target test_raft_log"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=17,18 "Finished codegen for target test_raft_log"
 .PHONY : CMakeFiles/test_raft_log.dir/codegen
 
 # clean rule for target.
@@ -456,7 +494,7 @@ CMakeFiles/test_storage_engine.dir/all: _deps/googletest-build/googletest/CMakeF
 CMakeFiles/test_storage_engine.dir/all: _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_storage_engine.dir/build.make CMakeFiles/test_storage_engine.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_storage_engine.dir/build.make CMakeFiles/test_storage_engine.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=19,20 "Built target test_storage_engine"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=21,22 "Built target test_storage_engine"
 .PHONY : CMakeFiles/test_storage_engine.dir/all
 
 # Build rule for subdir invocation for target.
@@ -473,7 +511,7 @@ test_storage_engine: CMakeFiles/test_storage_engine.dir/rule
 # codegen rule for target.
 CMakeFiles/test_storage_engine.dir/codegen:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_storage_engine.dir/build.make CMakeFiles/test_storage_engine.dir/codegen
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=19,20 "Finished codegen for target test_storage_engine"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=21,22 "Finished codegen for target test_storage_engine"
 .PHONY : CMakeFiles/test_storage_engine.dir/codegen
 
 # clean rule for target.

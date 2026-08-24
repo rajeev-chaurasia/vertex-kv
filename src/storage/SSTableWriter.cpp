@@ -2,6 +2,7 @@
 #include "config/Config.h"
 #include "util/Crc32.h"
 #include "util/Durability.h"
+#include <filesystem>
 #include "util/Logger.h"
 
 namespace vertex {
@@ -216,6 +217,19 @@ void SSTableWriter::writeFooter() {
   }
 
   file_.write(footerBytes, kSSTableFooterSize);
+}
+
+void SSTableWriter::abandon() {
+  if (finished_)
+    return;
+
+  finished_ = true;
+  if (file_.is_open()) {
+    file_.close();
+  }
+
+  std::error_code ec;
+  std::filesystem::remove(tmpPath_, ec);
 }
 
 void SSTableWriter::finish() {
