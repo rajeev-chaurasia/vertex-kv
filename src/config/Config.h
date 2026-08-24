@@ -34,6 +34,9 @@ public:
     // Bloom filter
     double bloomFpRate() const { return bloomFpRate_; }
 
+    // WAL durability policy: "group" (default), "always", or "none"
+    std::string walSyncMode() const { return walSyncMode_; }
+
     // Compaction
     bool compactionEnabled() const { return compactionEnabled_; }
     int levelSizeMultiplier() const { return levelSizeMultiplier_; }
@@ -63,6 +66,7 @@ private:
     std::string walDir_;
     size_t memtableSizeMB_;
     double bloomFpRate_;
+    std::string walSyncMode_;
     bool compactionEnabled_;
     int levelSizeMultiplier_;
     int electionTimeoutMinMs_;

@@ -1,15 +1,19 @@
 #include "storage/SSTableWriter.h"
 #include "config/Config.h"
 #include "util/Crc32.h"
+#include "util/Durability.h"
 #include "util/Logger.h"
 
 namespace vertex {
 
 SSTableWriter::SSTableWriter(const std::string &path, size_t blockSize)
-    : path_(path), blockSize_(blockSize) {
-  file_.open(path, std::ios::binary | std::ios::trunc);
+    : path_(path), tmpPath_(path + ".tmp"), blockSize_(blockSize) {
+  // Build under a temp name and rename into place at finish(), so a crash
+  // mid-write can never leave a partial file under the real name. Readers
+  // either see the whole SSTable or no SSTable.
+  file_.open(tmpPath_, std::ios::binary | std::ios::trunc);
   if (!file_.is_open()) {
-    throw std::runtime_error("Failed to create SSTable: " + path);
+    throw std::runtime_error("Failed to create SSTable: " + tmpPath_);
   }
 
   // Initialize bloom filter with estimated capacity
@@ -115,6 +119,11 @@ void SSTableWriter::writeIndexBlock() {
   // Index format: [numEntries:4][entries...]
   // Each entry: [keyLen:4][key][offset:8][size:8]
 
+  // Take the offset from the actual write position. It used to be derived as a
+  // max over index_, which yields 0 for an empty table and writes a footer
+  // pointing the index at the start of the file.
+  indexOffset_ = static_cast<uint64_t>(file_.tellp());
+
   std::string indexData;
 
   uint32_t numEntries = static_cast<uint32_t>(index_.size());
@@ -147,33 +156,24 @@ void SSTableWriter::writeIndexBlock() {
 }
 
 void SSTableWriter::writeBloomFilter() {
+  bloomOffset_ = static_cast<uint64_t>(file_.tellp());
   auto bloomData = bloom_->serialize();
   file_.write(reinterpret_cast<const char *>(bloomData.data()),
               bloomData.size());
 }
 
 void SSTableWriter::writeFooter() {
-  // Calculate offsets
-  uint64_t indexOffset = 0;
-  for (const auto &entry : index_) {
-    indexOffset =
-        std::max(indexOffset, entry.handle.offset + entry.handle.size);
-  }
-
   // Index size calculation
   size_t indexSize = 4; // numEntries
   for (const auto &entry : index_) {
     indexSize += 4 + entry.lastKey.size() + 8 + 8;
   }
 
-  uint64_t bloomOffset = indexOffset + indexSize;
-  size_t bloomSize = bloom_->sizeBytes();
-
   SSTableFooter footer;
-  footer.indexHandle.offset = indexOffset;
+  footer.indexHandle.offset = indexOffset_;
   footer.indexHandle.size = indexSize;
-  footer.bloomHandle.offset = bloomOffset;
-  footer.bloomHandle.size = bloomSize;
+  footer.bloomHandle.offset = bloomOffset_;
+  footer.bloomHandle.size = bloom_->sizeBytes();
   footer.numEntries = entryCount_;
   footer.numBlocks = blockCount_;
   footer.minSequence = minSeq_;
@@ -231,8 +231,18 @@ void SSTableWriter::finish() {
   writeFooter();
 
   file_.flush();
+  if (!file_.good()) {
+    throw std::runtime_error("SSTable write error: " + tmpPath_);
+  }
   file_.close();
   finished_ = true;
+
+  // fsync the contents, then rename into place, then fsync the directory.
+  // Without this the SSTable lives only in the page cache, yet the caller
+  // deletes the WAL segment that still holds these writes immediately after.
+  if (!atomicInstall(tmpPath_, path_)) {
+    throw std::runtime_error("Failed to durably install SSTable: " + path_);
+  }
 
   LOG_INFO << "SSTable written: " << path_ << " with " << entryCount_
            << " entries in " << blockCount_ << " blocks";

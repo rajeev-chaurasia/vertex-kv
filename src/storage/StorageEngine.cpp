@@ -19,7 +19,7 @@ StorageEngine::StorageEngine(const std::string &dataDir,
 
   // Initialize components
   memtable_ = std::make_unique<MemTable>(config.memtableSizeBytes());
-  wal_ = std::make_unique<WAL>(walDir);
+  wal_ = std::make_unique<WAL>(walDir, parseSyncMode(config.walSyncMode()));
   compaction_ =
       std::make_unique<Compaction>(dataDir, config.levelSizeMultiplier());
 

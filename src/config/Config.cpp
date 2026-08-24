@@ -28,6 +28,10 @@ Config::Config() {
   // Bloom filter
   bloomFpRate_ = getEnvDouble("VERTEX_BLOOM_FP_RATE", 0.01);
 
+  // Durable by default. "none" trades crash safety for throughput and is
+  // intended for benchmarking only.
+  walSyncMode_ = getEnv("VERTEX_WAL_SYNC", "group");
+
   // Compaction
   compactionEnabled_ = getEnvBool("VERTEX_COMPACTION_ENABLED", true);
   levelSizeMultiplier_ = getEnvInt("VERTEX_LEVEL_SIZE_MULTIPLIER", 10);

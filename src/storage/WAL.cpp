@@ -1,13 +1,38 @@
 #include "storage/WAL.h"
 #include "util/Crc32.h"
+#include "util/Durability.h"
 #include "util/Logger.h"
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
+#include <fstream>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
 namespace vertex {
+
+WALSyncMode parseSyncMode(const std::string &name) {
+  if (name == "always" || name == "ALWAYS")
+    return WALSyncMode::ALWAYS;
+  if (name == "none" || name == "NONE")
+    return WALSyncMode::NONE;
+  return WALSyncMode::GROUP;
+}
+
+const char *syncModeName(WALSyncMode mode) {
+  switch (mode) {
+  case WALSyncMode::ALWAYS:
+    return "always";
+  case WALSyncMode::NONE:
+    return "none";
+  case WALSyncMode::GROUP:
+  default:
+    return "group";
+  }
+}
 
 std::string WALEntry::serialize() const {
   std::string result;
@@ -44,7 +69,12 @@ bool WALEntry::deserialize(const std::string &data, WALEntry &entry) {
   size_t offset = 0;
 
   // Type
-  entry.type = static_cast<WALEntryType>(data[offset++]);
+  uint8_t rawType = static_cast<uint8_t>(data[offset++]);
+  if (rawType != static_cast<uint8_t>(WALEntryType::PUT) &&
+      rawType != static_cast<uint8_t>(WALEntryType::DELETE)) {
+    return false;
+  }
+  entry.type = static_cast<WALEntryType>(rawType);
 
   // Sequence number
   entry.sequenceNumber = 0;
@@ -79,7 +109,10 @@ bool WALEntry::deserialize(const std::string &data, WALEntry &entry) {
   return true;
 }
 
-WAL::WAL(const std::string &directory) : directory_(directory) {
+WAL::WAL(const std::string &directory) : WAL(directory, WALSyncMode::GROUP) {}
+
+WAL::WAL(const std::string &directory, WALSyncMode syncMode)
+    : directory_(directory), syncMode_(syncMode) {
   // Create directory if it doesn't exist
   fs::create_directories(directory);
 
@@ -96,15 +129,11 @@ WAL::WAL(const std::string &directory) : directory_(directory) {
   }
 
   openNewSegment();
-  LOG_INFO << "WAL initialized at " << directory << ", segment " << segmentId_;
+  LOG_INFO << "WAL initialized at " << directory << ", segment " << segmentId_
+           << ", sync mode " << syncModeName(syncMode_);
 }
 
-WAL::~WAL() {
-  if (currentFile_.is_open()) {
-    currentFile_.flush();
-    currentFile_.close();
-  }
-}
+WAL::~WAL() { closeSegment(); }
 
 void WAL::appendPut(const std::string &key, const std::string &value,
                     uint64_t seqNum) {
@@ -124,8 +153,63 @@ void WAL::appendDelete(const std::string &key, uint64_t seqNum) {
   append(entry);
 }
 
+bool WAL::writeAll(const char *data, size_t len) {
+  size_t written = 0;
+  while (written < len) {
+    ssize_t n = ::write(fd_, data + written, len - written);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue; // interrupted before writing anything, retry
+      }
+      LOG_ERROR << "WAL write failed: " << strerror(errno);
+      return false;
+    }
+    written += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+void WAL::syncUpTo(std::unique_lock<std::mutex> &lock, uint64_t target) {
+  if (syncMode_ == WALSyncMode::NONE) {
+    return;
+  }
+
+  while (syncedSeq_ < target) {
+    if (syncInProgress_) {
+      // Another writer is syncing. Its sync covers every byte written before
+      // it started, which may already include our record -- wait and re-check.
+      syncCond_.wait(lock);
+      continue;
+    }
+
+    // Become the syncer on behalf of every record written so far, not just our
+    // own. That batching is the whole point of group commit.
+    uint64_t batchTarget = writeSeq_;
+    syncInProgress_ = true;
+
+    int fd = fd_;
+    lock.unlock();
+    bool ok = durableSync(fd);
+    lock.lock();
+
+    syncInProgress_ = false;
+
+    if (ok) {
+      syncCount_.fetch_add(1, std::memory_order_relaxed);
+      syncedSeq_ = std::max(syncedSeq_, batchTarget);
+    } else {
+      LOG_ERROR << "WAL sync failed; acknowledged writes are NOT durable";
+      // Wake the waiters so they can observe the failure rather than hang.
+      syncCond_.notify_all();
+      throw std::runtime_error("WAL sync failed");
+    }
+
+    syncCond_.notify_all();
+  }
+}
+
 void WAL::append(const WALEntry &entry) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::unique_lock<std::mutex> lock(mutex_);
 
   std::string data = entry.serialize();
   uint32_t crc = Crc32::compute(data);
@@ -140,11 +224,25 @@ void WAL::append(const WALEntry &entry) {
     header[7 - i] = static_cast<char>((crc >> (i * 8)) & 0xFF);
   }
 
-  currentFile_.write(header, 8);
-  currentFile_.write(data.data(), data.size());
-  currentFile_.flush(); // Ensure durability
+  // Single write so a record cannot be interleaved with another writer's.
+  std::string record;
+  record.reserve(8 + data.size());
+  record.append(header, 8);
+  record.append(data);
 
-  sequenceNumber_ = std::max(sequenceNumber_, entry.sequenceNumber);
+  if (!writeAll(record.data(), record.size())) {
+    throw std::runtime_error("WAL append failed");
+  }
+
+  uint64_t mySeq = ++writeSeq_;
+
+  uint64_t prev = sequenceNumber_.load(std::memory_order_relaxed);
+  while (entry.sequenceNumber > prev &&
+         !sequenceNumber_.compare_exchange_weak(prev, entry.sequenceNumber)) {
+  }
+
+  // Do not return until this record is on stable media.
+  syncUpTo(lock, mySeq);
 }
 
 std::vector<WALEntry> WAL::recover() {
@@ -196,7 +294,14 @@ std::vector<WALEntry> WAL::recover() {
       WALEntry entry;
       if (WALEntry::deserialize(data, entry)) {
         entries.push_back(entry);
-        sequenceNumber_ = std::max(sequenceNumber_, entry.sequenceNumber);
+        uint64_t prev = sequenceNumber_.load(std::memory_order_relaxed);
+        while (entry.sequenceNumber > prev &&
+               !sequenceNumber_.compare_exchange_weak(prev,
+                                                      entry.sequenceNumber)) {
+        }
+      } else {
+        LOG_WARN << "Malformed WAL entry in " << segmentPath << ", stopping";
+        break;
       }
     }
   }
@@ -206,14 +311,16 @@ std::vector<WALEntry> WAL::recover() {
 }
 
 void WAL::rotate() {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::unique_lock<std::mutex> lock(mutex_);
 
-  if (currentFile_.is_open()) {
-    currentFile_.close();
-  }
-
-  // Delete old segment
   std::string oldPath = currentSegmentPath();
+
+  // Everything in the outgoing segment must be durable before we drop it --
+  // the caller only rotates once the data is safely in an SSTable, but the
+  // segment itself may still hold records not covered by that flush.
+  syncUpTo(lock, writeSeq_);
+
+  closeSegment();
 
   segmentId_++;
   openNewSegment();
@@ -223,21 +330,41 @@ void WAL::rotate() {
   fs::remove(oldPath, ec);
   if (ec) {
     LOG_WARN << "Failed to remove old WAL segment: " << ec.message();
+  } else {
+    // The unlink is itself a directory mutation.
+    syncDirectory(directory_);
   }
 
   LOG_DEBUG << "WAL rotated to segment " << segmentId_;
 }
 
 void WAL::sync() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  currentFile_.flush();
+  std::unique_lock<std::mutex> lock(mutex_);
+  syncUpTo(lock, writeSeq_);
 }
 
 void WAL::openNewSegment() {
   std::string path = currentSegmentPath();
-  currentFile_.open(path, std::ios::binary | std::ios::app);
-  if (!currentFile_.is_open()) {
-    throw std::runtime_error("Failed to open WAL segment: " + path);
+
+  fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+  if (fd_ < 0) {
+    throw std::runtime_error("Failed to open WAL segment: " + path + ": " +
+                             strerror(errno));
+  }
+
+  // A newly created file's directory entry is not durable until the parent
+  // directory is synced -- otherwise a crash can lose the file entirely even
+  // though its contents were written and synced.
+  syncDirectory(directory_);
+
+  // A fresh segment has nothing outstanding.
+  syncedSeq_ = writeSeq_;
+}
+
+void WAL::closeSegment() {
+  if (fd_ >= 0) {
+    ::close(fd_);
+    fd_ = -1;
   }
 }
 

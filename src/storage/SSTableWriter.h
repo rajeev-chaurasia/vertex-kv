@@ -101,6 +101,9 @@ private:
   void writeFooter();
 
   std::string path_;
+  std::string tmpPath_;
+  uint64_t indexOffset_ = 0;
+  uint64_t bloomOffset_ = 0;
   std::ofstream file_;
   size_t blockSize_;
 
