@@ -182,6 +182,8 @@ void RaftNode::heartbeatLoop() {
   auto heartbeatInterval = std::chrono::milliseconds(config.heartbeatMs());
 
   while (running_ && state_ == RaftState::LEADER) {
+    auto roundStart = std::chrono::steady_clock::now();
+
     // Send heartbeats
     uint64_t term = currentTerm_;
     uint64_t commit;
@@ -228,7 +230,15 @@ void RaftNode::heartbeatLoop() {
       replication_->sendHeartbeats(term, commit, log_, sendCallback);
     }
 
-    std::this_thread::sleep_for(heartbeatInterval);
+    // Sleep only for the remainder of the interval. A round is gated on the
+    // slowest peer, so an unreachable follower costs a full RPC timeout; adding
+    // a further full interval on top pushed the effective heartbeat period past
+    // the followers' election timeout and triggered spurious elections whenever
+    // one node was down.
+    auto elapsed = std::chrono::steady_clock::now() - roundStart;
+    if (elapsed < heartbeatInterval) {
+      std::this_thread::sleep_for(heartbeatInterval - elapsed);
+    }
   }
 }
 
