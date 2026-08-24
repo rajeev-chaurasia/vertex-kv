@@ -16,6 +16,12 @@ void MemTable::put(const std::string &key, const std::string &value,
 
   auto it = entries_.find(key);
   if (it != entries_.end()) {
+    // Never let an older version overwrite a newer one. WAL replay and
+    // concurrent writers can both deliver entries out of sequence order, and
+    // without this guard the stale value wins permanently.
+    if (seqNum < it->second.sequenceNumber) {
+      return;
+    }
     // Update existing entry - adjust size delta
     size_t oldSize = it->second.value.size();
     size_t newSize = value.size();
@@ -37,6 +43,11 @@ void MemTable::remove(const std::string &key, uint64_t seqNum) {
 
   auto it = entries_.find(key);
   if (it != entries_.end()) {
+    // Same ordering guard as put(): an older tombstone must not mask a newer
+    // write.
+    if (seqNum < it->second.sequenceNumber) {
+      return;
+    }
     // Mark as deleted with tombstone
     currentSize_ -= it->second.value.size();
     it->second = MemTableEntry("", seqNum, true);

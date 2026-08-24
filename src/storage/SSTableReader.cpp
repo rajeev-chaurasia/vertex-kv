@@ -2,24 +2,49 @@
 #include "util/Crc32.h"
 #include "util/Logger.h"
 
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 namespace vertex {
 
 SSTableReader::SSTableReader(const std::string &path) : path_(path) {
-  file_.open(path, std::ios::binary);
-  if (!file_.is_open()) {
-    throw std::runtime_error("Failed to open SSTable: " + path);
+  fd_ = ::open(path.c_str(), O_RDONLY);
+  if (fd_ < 0) {
+    throw std::runtime_error("Failed to open SSTable: " + path + ": " +
+                             strerror(errno));
   }
 
-  if (!loadFooter()) {
-    throw std::runtime_error("Invalid SSTable footer: " + path);
+  struct stat st;
+  if (::fstat(fd_, &st) != 0) {
+    ::close(fd_);
+    fd_ = -1;
+    throw std::runtime_error("Failed to stat SSTable: " + path);
   }
+  fileSize_ = static_cast<uint64_t>(st.st_size);
 
-  if (!loadIndex()) {
-    throw std::runtime_error("Failed to load SSTable index: " + path);
-  }
+  auto fail = [&](const char *what) {
+    ::close(fd_);
+    fd_ = -1;
+    throw std::runtime_error(std::string(what) + ": " + path);
+  };
 
-  if (!loadBloomFilter()) {
-    throw std::runtime_error("Failed to load bloom filter: " + path);
+  if (!loadFooter())
+    fail("Invalid SSTable footer");
+  if (!loadIndex())
+    fail("Failed to load SSTable index");
+  if (!loadBloomFilter())
+    fail("Failed to load bloom filter");
+
+  // Cache the first key so non-overlapping levels can be ordered without
+  // touching the disk.
+  if (!index_.empty()) {
+    auto firstBlock = readBlock(index_[0].handle);
+    if (!firstBlock.empty()) {
+      firstKey_ = firstBlock.front().key;
+    }
   }
 
   LOG_DEBUG << "Opened SSTable: " << path << " with " << footer_.numEntries
@@ -27,19 +52,41 @@ SSTableReader::SSTableReader(const std::string &path) : path_(path) {
 }
 
 SSTableReader::~SSTableReader() {
-  if (file_.is_open()) {
-    file_.close();
+  if (fd_ >= 0) {
+    ::close(fd_);
+    fd_ = -1;
   }
 }
 
+bool SSTableReader::readAt(uint64_t offset, size_t len, char *out) const {
+  size_t got = 0;
+  while (got < len) {
+    ssize_t n = ::pread(fd_, out + got, len - got,
+                        static_cast<off_t>(offset + got));
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      LOG_ERROR << "pread failed on " << path_ << ": " << strerror(errno);
+      return false;
+    }
+    if (n == 0) {
+      return false; // short read: hit EOF early
+    }
+    got += static_cast<size_t>(n);
+  }
+  return true;
+}
+
 bool SSTableReader::loadFooter() {
-  // Seek to footer (last kSSTableFooterSize bytes)
-  file_.seekg(-static_cast<std::streamoff>(kSSTableFooterSize), std::ios::end);
+  if (fileSize_ < kSSTableFooterSize) {
+    LOG_ERROR << "SSTable too small to contain a footer: " << path_;
+    return false;
+  }
 
   char footerBytes[kSSTableFooterSize];
-  file_.read(footerBytes, kSSTableFooterSize);
-  if (static_cast<size_t>(file_.gcount()) != kSSTableFooterSize)
+  if (!readAt(fileSize_ - kSSTableFooterSize, kSSTableFooterSize, footerBytes)) {
     return false;
+  }
 
   size_t pos = 0;
 
@@ -76,19 +123,34 @@ bool SSTableReader::loadFooter() {
     return false;
   }
 
+  // Every offset in the footer is attacker-visible after a torn write, so
+  // bound them against the real file size before trusting them.
+  if (footer_.indexHandle.offset + footer_.indexHandle.size > fileSize_ ||
+      footer_.bloomHandle.offset + footer_.bloomHandle.size > fileSize_) {
+    LOG_ERROR << "SSTable footer offsets exceed file size: " << path_;
+    return false;
+  }
+
   return true;
 }
 
 bool SSTableReader::loadIndex() {
-  file_.seekg(footer_.indexHandle.offset);
+  // Read the whole index block in one shot rather than field by field.
+  std::string buf(footer_.indexHandle.size, '\0');
+  if (footer_.indexHandle.size == 0 ||
+      !readAt(footer_.indexHandle.offset, buf.size(), &buf[0])) {
+    LOG_ERROR << "Failed to read SSTable index: " << path_;
+    return false;
+  }
 
-  // Read number of entries
-  char numEntriesBytes[4];
-  file_.read(numEntriesBytes, 4);
+  size_t pos = 0;
+  auto need = [&](size_t n) { return pos + n <= buf.size(); };
 
+  if (!need(4))
+    return false;
   uint32_t numEntries = 0;
   for (int i = 0; i < 4; ++i) {
-    numEntries = (numEntries << 8) | static_cast<uint8_t>(numEntriesBytes[i]);
+    numEntries = (numEntries << 8) | static_cast<uint8_t>(buf[pos++]);
   }
 
   index_.reserve(numEntries);
@@ -96,32 +158,42 @@ bool SSTableReader::loadIndex() {
   for (uint32_t i = 0; i < numEntries; ++i) {
     IndexEntry entry;
 
-    // Read key length
-    char keyLenBytes[4];
-    file_.read(keyLenBytes, 4);
+    if (!need(4)) {
+      LOG_ERROR << "Truncated SSTable index: " << path_;
+      return false;
+    }
     uint32_t keyLen = 0;
     for (int j = 0; j < 4; ++j) {
-      keyLen = (keyLen << 8) | static_cast<uint8_t>(keyLenBytes[j]);
+      keyLen = (keyLen << 8) | static_cast<uint8_t>(buf[pos++]);
     }
 
-    // Read key
-    entry.lastKey.resize(keyLen);
-    file_.read(&entry.lastKey[0], keyLen);
+    if (!need(keyLen)) {
+      LOG_ERROR << "Truncated SSTable index key: " << path_;
+      return false;
+    }
+    entry.lastKey = buf.substr(pos, keyLen);
+    pos += keyLen;
 
-    // Read offset and size
-    char handleBytes[16];
-    file_.read(handleBytes, 16);
+    if (!need(16)) {
+      LOG_ERROR << "Truncated SSTable index handle: " << path_;
+      return false;
+    }
 
     entry.handle.offset = 0;
     for (int j = 0; j < 8; ++j) {
       entry.handle.offset =
-          (entry.handle.offset << 8) | static_cast<uint8_t>(handleBytes[j]);
+          (entry.handle.offset << 8) | static_cast<uint8_t>(buf[pos++]);
     }
 
     entry.handle.size = 0;
     for (int j = 0; j < 8; ++j) {
       entry.handle.size =
-          (entry.handle.size << 8) | static_cast<uint8_t>(handleBytes[8 + j]);
+          (entry.handle.size << 8) | static_cast<uint8_t>(buf[pos++]);
+    }
+
+    if (entry.handle.offset + entry.handle.size > fileSize_) {
+      LOG_ERROR << "SSTable index points past end of file: " << path_;
+      return false;
     }
 
     index_.push_back(entry);
@@ -131,13 +203,10 @@ bool SSTableReader::loadIndex() {
 }
 
 bool SSTableReader::loadBloomFilter() {
-  file_.seekg(footer_.bloomHandle.offset);
-
   std::vector<uint8_t> bloomData(footer_.bloomHandle.size);
-  file_.read(reinterpret_cast<char *>(bloomData.data()),
-             footer_.bloomHandle.size);
-
-  if (static_cast<size_t>(file_.gcount()) != footer_.bloomHandle.size) {
+  if (footer_.bloomHandle.size > 0 &&
+      !readAt(footer_.bloomHandle.offset, bloomData.size(),
+              reinterpret_cast<char *>(bloomData.data()))) {
     return false;
   }
 
@@ -157,28 +226,39 @@ bool SSTableReader::mightContain(const std::string &key) const {
   return bloom_->mightContain(key);
 }
 
-std::vector<SSTableEntry> SSTableReader::readBlock(const BlockHandle &handle) {
+std::vector<SSTableEntry>
+SSTableReader::readBlock(const BlockHandle &handle) const {
   std::vector<SSTableEntry> entries;
 
-  file_.seekg(handle.offset);
+  if (handle.size < 8) {
+    return entries;
+  }
 
-  // Read header
-  char header[8];
-  file_.read(header, 8);
+  // One positional read for the whole block: header and data together, at an
+  // explicit offset, so concurrent readers cannot disturb each other.
+  std::string raw(handle.size, '\0');
+  if (!readAt(handle.offset, raw.size(), &raw[0])) {
+    LOG_ERROR << "Failed to read block at offset " << handle.offset << " in "
+              << path_;
+    return entries;
+  }
 
   uint32_t size = 0;
   for (int i = 0; i < 4; ++i) {
-    size = (size << 8) | static_cast<uint8_t>(header[i]);
+    size = (size << 8) | static_cast<uint8_t>(raw[i]);
   }
 
   uint32_t expectedCrc = 0;
   for (int i = 0; i < 4; ++i) {
-    expectedCrc = (expectedCrc << 8) | static_cast<uint8_t>(header[4 + i]);
+    expectedCrc = (expectedCrc << 8) | static_cast<uint8_t>(raw[4 + i]);
   }
 
-  // Read block data
-  std::string blockData(size, '\0');
-  file_.read(&blockData[0], size);
+  if (static_cast<size_t>(size) + 8 > raw.size()) {
+    LOG_ERROR << "Block header size exceeds block extent in " << path_;
+    return entries;
+  }
+
+  std::string blockData = raw.substr(8, size);
 
   // Verify CRC
   uint32_t actualCrc = Crc32::compute(blockData);
@@ -238,7 +318,7 @@ std::vector<SSTableEntry> SSTableReader::readBlock(const BlockHandle &handle) {
   return entries;
 }
 
-size_t SSTableReader::findBlockForKey(const std::string &key) {
+size_t SSTableReader::findBlockForKey(const std::string &key) const {
   // Binary search on index to find the right block
   size_t left = 0;
   size_t right = index_.size();
@@ -255,7 +335,7 @@ size_t SSTableReader::findBlockForKey(const std::string &key) {
   return left;
 }
 
-std::optional<SSTableEntry> SSTableReader::get(const std::string &key) {
+std::optional<SSTableEntry> SSTableReader::get(const std::string &key) const {
   // Quick bloom filter check
   if (!bloom_->mightContain(key)) {
     return std::nullopt;
@@ -289,7 +369,7 @@ std::optional<SSTableEntry> SSTableReader::get(const std::string &key) {
 }
 
 std::vector<SSTableEntry> SSTableReader::scan(const std::string &startKey,
-                                              const std::string &endKey) {
+                                              const std::string &endKey) const {
   std::vector<SSTableEntry> results;
 
   size_t startBlock = findBlockForKey(startKey);
@@ -311,25 +391,38 @@ std::vector<SSTableEntry> SSTableReader::scan(const std::string &startKey,
 }
 
 // Iterator implementation
-SSTableReader::Iterator::Iterator(SSTableReader *reader, size_t blockIdx,
+SSTableReader::Iterator::Iterator(const SSTableReader *reader, size_t blockIdx,
                                   size_t entryIdx)
     : reader_(reader), blockIdx_(blockIdx), entryIdx_(entryIdx) {
-  if (valid()) {
+  if (blockIdx_ < reader_->index_.size()) {
     loadBlock();
+    // A block can come back empty if its CRC failed. Skip forward so valid()
+    // never reports true while entry() would read out of bounds.
+    while (entryIdx_ >= currentBlock_.size() &&
+           blockIdx_ < reader_->index_.size()) {
+      blockIdx_++;
+      entryIdx_ = 0;
+      if (blockIdx_ < reader_->index_.size()) {
+        loadBlock();
+      }
+    }
   }
 }
 
 bool SSTableReader::Iterator::valid() const {
-  return blockIdx_ < reader_->index_.size();
+  return blockIdx_ < reader_->index_.size() && entryIdx_ < currentBlock_.size();
 }
 
 void SSTableReader::Iterator::next() {
   entryIdx_++;
-  if (entryIdx_ >= currentBlock_.size()) {
+  while (entryIdx_ >= currentBlock_.size() &&
+         blockIdx_ < reader_->index_.size()) {
     blockIdx_++;
     entryIdx_ = 0;
-    if (valid()) {
+    if (blockIdx_ < reader_->index_.size()) {
       loadBlock();
+    } else {
+      currentBlock_.clear();
     }
   }
 }
@@ -342,9 +435,11 @@ void SSTableReader::Iterator::loadBlock() {
   currentBlock_ = reader_->readBlock(reader_->index_[blockIdx_].handle);
 }
 
-SSTableReader::Iterator SSTableReader::begin() { return Iterator(this, 0, 0); }
+SSTableReader::Iterator SSTableReader::begin() const {
+  return Iterator(this, 0, 0);
+}
 
-SSTableReader::Iterator SSTableReader::end() {
+SSTableReader::Iterator SSTableReader::end() const {
   return Iterator(this, index_.size(), 0);
 }
 

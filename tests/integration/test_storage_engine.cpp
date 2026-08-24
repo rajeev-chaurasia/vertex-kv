@@ -1,7 +1,9 @@
 #include "storage/StorageEngine.h"
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <atomic>
 #include <thread>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace vertex;
@@ -155,6 +157,99 @@ TEST_F(StorageEngineTest, ConcurrentWrites) {
       std::string key = "key_" + std::to_string(t) + "_" + std::to_string(i);
       auto val = engine.get(key);
       EXPECT_TRUE(val.has_value()) << "Missing key: " << key;
+    }
+  }
+}
+
+
+// Mixed read/write/scan traffic against one engine. The point is not just that
+// it returns correct answers but that it does so with no data race -- run this
+// under -DVERTEX_SANITIZE=thread, where the previously unlocked reads of
+// memtable_ in maybeFlush() and flushMemTable() are reported.
+TEST_F(StorageEngineTest, ConcurrentReadWriteScanIsRaceFree) {
+  setenv("VERTEX_MEMTABLE_SIZE_MB", "1", 1);
+  StorageEngine engine(dataDir, walDir);
+
+  const int kWriters = 4;
+  const int kReaders = 4;
+  const int kOpsPerThread = 150;
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> wrongValues{0};
+
+  auto keyFor = [](int t, int i) {
+    return "k_" + std::to_string(t) + "_" + std::to_string(i);
+  };
+  auto valueFor = [](int t, int i) {
+    return "v_" + std::to_string(t) + "_" + std::to_string(i);
+  };
+
+  std::vector<std::thread> threads;
+
+  for (int t = 0; t < kWriters; ++t) {
+    threads.emplace_back([&, t]() {
+      for (int i = 0; i < kOpsPerThread; ++i) {
+        engine.put(keyFor(t, i), valueFor(t, i));
+      }
+    });
+  }
+
+  // Readers run concurrently with the writers and with the flushes those
+  // writes trigger. A key that has been written must never read back as a
+  // different key's value.
+  for (int r = 0; r < kReaders; ++r) {
+    threads.emplace_back([&, r]() {
+      while (!stop.load()) {
+        for (int t = 0; t < kWriters; ++t) {
+          int i = r * 13 % kOpsPerThread;
+          auto val = engine.get(keyFor(t, i));
+          if (val.has_value() && val.value() != valueFor(t, i)) {
+            wrongValues.fetch_add(1);
+          }
+        }
+        engine.scan("k_", "k_z");
+      }
+    });
+  }
+
+  for (int t = 0; t < kWriters; ++t) {
+    threads[t].join();
+  }
+  stop.store(true);
+  for (size_t i = kWriters; i < threads.size(); ++i) {
+    threads[i].join();
+  }
+
+  EXPECT_EQ(wrongValues.load(), 0) << "a read returned another key's value";
+
+  // Every write must be readable once the writers are done.
+  for (int t = 0; t < kWriters; ++t) {
+    for (int i = 0; i < kOpsPerThread; ++i) {
+      auto val = engine.get(keyFor(t, i));
+      ASSERT_TRUE(val.has_value()) << "lost " << keyFor(t, i);
+      EXPECT_EQ(val.value(), valueFor(t, i));
+    }
+  }
+}
+
+// Writes must survive a reopen, which is the whole point of the WAL.
+TEST_F(StorageEngineTest, DataSurvivesReopen) {
+  {
+    StorageEngine engine(dataDir, walDir);
+    for (int i = 0; i < 100; ++i) {
+      engine.put("persist_" + std::to_string(i), "value_" + std::to_string(i));
+    }
+    engine.remove("persist_5");
+  }
+
+  StorageEngine reopened(dataDir, walDir);
+  for (int i = 0; i < 100; ++i) {
+    auto val = reopened.get("persist_" + std::to_string(i));
+    if (i == 5) {
+      EXPECT_FALSE(val.has_value()) << "deleted key came back";
+    } else {
+      ASSERT_TRUE(val.has_value()) << "lost persist_" << i;
+      EXPECT_EQ(val.value(), "value_" + std::to_string(i));
     }
   }
 }

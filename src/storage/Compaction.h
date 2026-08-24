@@ -44,6 +44,10 @@ public:
   void startBackgroundCompaction();
   void stopBackgroundCompaction();
 
+  // Allocate the next SSTable path at a level. Public so MemTable flushes draw
+  // from the same file-id space as compaction output.
+  std::string nextSSTablePath(int level);
+
   // Statistics
   size_t totalSSTables() const;
   size_t levelCount() const { return levels_.size(); }
@@ -56,9 +60,6 @@ private:
   std::string
   mergeSSTablesFiles(const std::vector<std::shared_ptr<SSTableReader>> &inputs,
                      int targetLevel);
-
-  // Generate new SSTable filename
-  std::string nextSSTablePath(int level);
 
   // Calculate max size for a level (in bytes)
   size_t maxLevelSize(int level) const;

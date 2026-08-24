@@ -9,6 +9,24 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(BUILD_TESTS "Build test suite" ON)
 option(BUILD_BENCHMARKS "Build performance benchmarks" ON)
 
+# Sanitizers. The concurrency guarantees this project claims are only as good
+# as the evidence for them, and a clean ThreadSanitizer run over the test suite
+# is that evidence. Use -DVERTEX_SANITIZE=thread or =address.
+set(VERTEX_SANITIZE "none" CACHE STRING "Sanitizer: none, thread, address")
+set_property(CACHE VERTEX_SANITIZE PROPERTY STRINGS none thread address)
+
+if(VERTEX_SANITIZE STREQUAL "thread")
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=thread)
+    message(STATUS "Building with ThreadSanitizer")
+elseif(VERTEX_SANITIZE STREQUAL "address")
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=address,undefined)
+    message(STATUS "Building with AddressSanitizer + UBSan")
+elseif(NOT VERTEX_SANITIZE STREQUAL "none")
+    message(FATAL_ERROR "VERTEX_SANITIZE must be none, thread, or address")
+endif()
+
 # Find dependencies using pkg-config (more reliable on macOS with Homebrew)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -126,6 +144,10 @@ if(BUILD_TESTS)
     add_executable(test_wal tests/unit/test_wal.cpp)
     target_link_libraries(test_wal PRIVATE vertex_core gtest_main)
     add_test(NAME WALTest COMMAND test_wal)
+    
+    add_executable(test_sstable tests/unit/test_sstable.cpp)
+    target_link_libraries(test_sstable PRIVATE vertex_core gtest_main)
+    add_test(NAME SSTableTest COMMAND test_sstable)
     
     add_executable(test_raft_log tests/unit/test_raft_log.cpp)
     target_link_libraries(test_raft_log PRIVATE vertex_core gtest_main)

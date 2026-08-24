@@ -44,10 +44,32 @@ public:
   size_t approximateSize() const { return currentSize_; }
   size_t entryCount() const;
 
-  // Iterator support for flushing to SSTable
+  /**
+   * Iterator access for flushing to SSTable.
+   *
+   * These are NOT synchronized. They are only safe on a frozen table, where no
+   * writer can mutate the tree underneath the walk. For any table that might
+   * still be written, use forEach().
+   */
   using Iterator = std::map<std::string, MemTableEntry>::const_iterator;
   Iterator begin() const { return entries_.begin(); }
   Iterator end() const { return entries_.end(); }
+
+  /**
+   * Visit every entry in key order while holding the table's lock.
+   *
+   * Range scans over the *active* table must use this. Walking begin()/end()
+   * on a live table races with put()/remove() rebalancing the red-black tree,
+   * which ThreadSanitizer reports as a write/read race on the tree nodes.
+   *
+   * `fn` runs under the lock, so it must not call back into this MemTable.
+   */
+  template <typename Fn> void forEach(Fn &&fn) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto &kv : entries_) {
+      fn(kv.first, kv.second);
+    }
+  }
 
   // Make immutable before flush (prevents further writes)
   void freeze();

@@ -18,7 +18,7 @@ StorageEngine::StorageEngine(const std::string &dataDir,
   auto &config = Config::instance();
 
   // Initialize components
-  memtable_ = std::make_unique<MemTable>(config.memtableSizeBytes());
+  memtable_ = std::make_shared<MemTable>(config.memtableSizeBytes());
   wal_ = std::make_unique<WAL>(walDir, parseSyncMode(config.walSyncMode()));
   compaction_ =
       std::make_unique<Compaction>(dataDir, config.levelSizeMultiplier());
@@ -47,10 +47,13 @@ StorageEngine::~StorageEngine() {
 }
 
 void StorageEngine::put(const std::string &key, const std::string &value) {
-  uint64_t seqNum = ++sequenceNumber_;
-
   {
     std::unique_lock<std::shared_mutex> lock(mutex_);
+
+    // Allocate the sequence number under the lock. Allocating it outside let
+    // two writers enter the WAL in the opposite order from their sequence
+    // numbers, so replay could install the older value last.
+    uint64_t seqNum = ++sequenceNumber_;
 
     // Write to WAL first (durability)
     wal_->appendPut(key, value, seqNum);
@@ -63,10 +66,18 @@ void StorageEngine::put(const std::string &key, const std::string &value) {
 }
 
 std::optional<std::string> StorageEngine::get(const std::string &key) {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
+  // Pin the memtables, then drop the lock. Holding it across SSTable I/O
+  // blocked every flush for the duration of a disk read.
+  std::shared_ptr<MemTable> active;
+  std::shared_ptr<MemTable> immutable;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    active = memtable_;
+    immutable = immutableMemtable_;
+  }
 
   // Check active MemTable first (newest data)
-  auto memResult = memtable_->get(key);
+  auto memResult = active->get(key);
   if (memResult.has_value()) {
     if (memResult->deleted) {
       return std::nullopt; // Tombstone
@@ -75,8 +86,8 @@ std::optional<std::string> StorageEngine::get(const std::string &key) {
   }
 
   // Check immutable MemTable (being flushed)
-  if (immutableMemtable_) {
-    auto immResult = immutableMemtable_->get(key);
+  if (immutable) {
+    auto immResult = immutable->get(key);
     if (immResult.has_value()) {
       if (immResult->deleted) {
         return std::nullopt;
@@ -106,10 +117,10 @@ std::optional<std::string> StorageEngine::get(const std::string &key) {
 }
 
 void StorageEngine::remove(const std::string &key) {
-  uint64_t seqNum = ++sequenceNumber_;
-
   {
     std::unique_lock<std::shared_mutex> lock(mutex_);
+
+    uint64_t seqNum = ++sequenceNumber_;
 
     // Write tombstone to WAL
     wal_->appendDelete(key, seqNum);
@@ -123,7 +134,13 @@ void StorageEngine::remove(const std::string &key) {
 
 std::vector<std::pair<std::string, std::string>>
 StorageEngine::scan(const std::string &startKey, const std::string &endKey) {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
+  std::shared_ptr<MemTable> active;
+  std::shared_ptr<MemTable> immutable;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    active = memtable_;
+    immutable = immutableMemtable_;
+  }
 
   // Merge results from all sources, keeping newest version of each key
   std::map<std::string, std::pair<std::string, uint64_t>> merged;
@@ -147,19 +164,17 @@ StorageEngine::scan(const std::string &startKey, const std::string &endKey) {
     }
   };
 
-  // Scan active MemTable
-  for (auto it = memtable_->begin(); it != memtable_->end(); ++it) {
-    addEntry(it->first, it->second.value, it->second.sequenceNumber,
-             it->second.deleted);
-  }
+  // Scan active MemTable. This must go through forEach(), which holds the
+  // table's lock -- the active table has live writers rebalancing its tree.
+  active->forEach([&](const std::string &key, const MemTableEntry &entry) {
+    addEntry(key, entry.value, entry.sequenceNumber, entry.deleted);
+  });
 
   // Scan immutable MemTable
-  if (immutableMemtable_) {
-    for (auto it = immutableMemtable_->begin(); it != immutableMemtable_->end();
-         ++it) {
-      addEntry(it->first, it->second.value, it->second.sequenceNumber,
-               it->second.deleted);
-    }
+  if (immutable) {
+    immutable->forEach([&](const std::string &key, const MemTableEntry &entry) {
+      addEntry(key, entry.value, entry.sequenceNumber, entry.deleted);
+    });
   }
 
   // Scan SSTables
@@ -196,36 +211,50 @@ void StorageEngine::flush() {
     memtable_->freeze();
     immutableMemtable_ = std::move(memtable_);
     memtable_ =
-        std::make_unique<MemTable>(Config::instance().memtableSizeBytes());
+        std::make_shared<MemTable>(Config::instance().memtableSizeBytes());
   }
 
   flushMemTable();
 }
 
 void StorageEngine::maybeFlush() {
-  if (memtable_->shouldFlush()) {
+  // This read used to be entirely unlocked while flush() reassigns memtable_
+  // under a unique lock -- a torn read of the pointer itself.
+  std::shared_ptr<MemTable> active;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    active = memtable_;
+  }
+
+  if (active->shouldFlush()) {
     flush();
   }
 }
 
 void StorageEngine::flushMemTable() {
-  if (!immutableMemtable_)
+  // Pin the frozen table under the lock and work from the local handle. The
+  // iteration below used to run against the member with no lock held.
+  std::shared_ptr<MemTable> frozen;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    frozen = immutableMemtable_;
+  }
+
+  if (!frozen)
     return;
 
-  LOG_INFO << "Flushing MemTable with " << immutableMemtable_->entryCount()
-           << " entries";
+  LOG_INFO << "Flushing MemTable with " << frozen->entryCount() << " entries";
 
-  // Generate SSTable path
-  char filename[64];
-  snprintf(filename, sizeof(filename), "0_%08llu.sst",
-           static_cast<unsigned long long>(sequenceNumber_.load()));
-  std::string sstPath = dataDir_ + "/" + filename;
+  // Take the path from the compaction manager so flushes and compactions share
+  // one file-id space. They previously had separate counters writing into the
+  // same directory, so their names could collide and overwrite each other.
+  std::string sstPath = compaction_->nextSSTablePath(0);
 
-  // Write SSTable
+  // Write SSTable. finish() fsyncs and installs it via rename, so the data is
+  // durable before the WAL segment holding it is dropped below.
   SSTableWriter writer(sstPath);
 
-  for (auto it = immutableMemtable_->begin(); it != immutableMemtable_->end();
-       ++it) {
+  for (auto it = frozen->begin(); it != frozen->end(); ++it) {
     writer.add(it->first, it->second.value, it->second.sequenceNumber,
                it->second.deleted);
   }
@@ -236,7 +265,8 @@ void StorageEngine::flushMemTable() {
   auto reader = std::make_shared<SSTableReader>(sstPath);
   compaction_->addSSTable(reader, 0);
 
-  // Rotate WAL (old entries are now persisted in SSTable)
+  // Only now is it safe to drop the WAL segment: the same writes live in a
+  // durably installed, registered SSTable.
   wal_->rotate();
 
   // Clear immutable table
@@ -270,8 +300,12 @@ void StorageEngine::recover() {
 void StorageEngine::compact() { compaction_->runCompaction(); }
 
 size_t StorageEngine::memtableSize() const {
-  std::shared_lock<std::shared_mutex> lock(mutex_);
-  return memtable_->approximateSize();
+  std::shared_ptr<MemTable> active;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    active = memtable_;
+  }
+  return active->approximateSize();
 }
 
 } // namespace vertex

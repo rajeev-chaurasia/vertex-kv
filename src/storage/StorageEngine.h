@@ -56,9 +56,11 @@ private:
   std::string dataDir_;
   std::string walDir_;
 
-  // In-memory structures
-  std::unique_ptr<MemTable> memtable_;
-  std::unique_ptr<MemTable> immutableMemtable_; // Being flushed
+  // In-memory structures.
+  // shared_ptr rather than unique_ptr so a reader can pin the table under the
+  // lock, release the lock, and then do disk I/O without blocking flushes.
+  std::shared_ptr<MemTable> memtable_;
+  std::shared_ptr<MemTable> immutableMemtable_; // Being flushed
   std::unique_ptr<WAL> wal_;
 
   // On-disk structures
