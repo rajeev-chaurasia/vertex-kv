@@ -62,13 +62,44 @@ public:
   bool isAtLeastAsUpToDate(uint64_t candidateLastTerm,
                            uint64_t candidateLastIndex) const;
 
-  // Persistence (for recovery)
+  /**
+   * Persistence.
+   *
+   * Raft requires the log to be durable before an entry is acknowledged, so
+   * openAt() binds the log to a file and every subsequent mutation appends to
+   * it and fsyncs before returning. persist() rewrites the whole file, which
+   * is only needed after a truncation.
+   *
+   * On-disk format:
+   *   header : "VXRL" magic (4) + version (4) + snapshotIndex (8)
+   *            + snapshotTerm (8)
+   *   record : length (4) + CRC32 (4) + [term(8) index(8) cmdLen(8) command]
+   *
+   * Every record is length-framed and checksummed, so a torn tail from a crash
+   * mid-append is detected and the valid prefix is kept.
+   */
+  void openAt(const std::string &path);
   void persist(const std::string &path);
   void loadFrom(const std::string &path);
 
+  // True once every entry in memory is on stable media.
+  bool isDurable() const;
+
 private:
+  // Appends one record to the open file and syncs. Caller holds mutex_.
+  bool appendToFileLocked(const RaftLogEntry &entry);
+
+  // Rewrites the entire file from memory and syncs. Caller holds mutex_.
+  bool rewriteFileLocked();
+
+  static std::string encodeRecord(const RaftLogEntry &entry);
+
   std::vector<RaftLogEntry> entries_;
   mutable std::mutex mutex_;
+
+  std::string path_;
+  int fd_ = -1;
+  uint64_t durableCount_ = 0;
 
   // Snapshot metadata (for log compaction)
   uint64_t snapshotLastIndex_ = 0;

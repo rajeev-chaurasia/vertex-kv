@@ -157,6 +157,10 @@ if(BUILD_TESTS)
     target_link_libraries(test_raft_log PRIVATE vertex_core gtest_main)
     add_test(NAME RaftLogTest COMMAND test_raft_log)
     
+    add_executable(test_raft_state tests/unit/test_raft_state.cpp)
+    target_link_libraries(test_raft_state PRIVATE vertex_core gtest_main)
+    add_test(NAME RaftHardStateTest COMMAND test_raft_state)
+    
     add_executable(test_storage_engine tests/integration/test_storage_engine.cpp)
     target_link_libraries(test_storage_engine PRIVATE vertex_core gtest_main)
     add_test(NAME StorageEngineTest COMMAND test_storage_engine)

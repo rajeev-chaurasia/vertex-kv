@@ -91,7 +91,8 @@ public:
                            uint64_t leaderCommit, uint64_t &responseTerm,
                            bool &success, uint64_t &matchIndex);
 
-  // Persistence
+  // Persistence. loadState() also binds the log to its file, after which every
+  // term change, vote and log append is made durable before it is acted on.
   void persistState(const std::string &path);
   void loadState(const std::string &path);
 
@@ -109,9 +110,13 @@ private:
   // Apply committed entries to state machine
   void applyCommittedEntries();
 
+  // Write currentTerm/votedFor to stable media. Caller must hold mutex_.
+  void persistHardStateLocked();
+
   // Configuration
   uint32_t nodeId_;
   std::vector<uint32_t> peerIds_;
+  std::string statePath_;
 
   // Persistent state
   std::atomic<uint64_t> currentTerm_{0};

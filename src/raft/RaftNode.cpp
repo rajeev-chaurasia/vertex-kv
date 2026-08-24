@@ -1,7 +1,13 @@
 #include "raft/RaftNode.h"
 #include "config/Config.h"
+#include "util/Durability.h"
 #include "util/Logger.h"
+
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <fstream>
+#include <unistd.h>
 
 namespace vertex {
 
@@ -51,6 +57,7 @@ void RaftNode::becomeFollower(uint64_t term) {
   if (term > currentTerm_) {
     currentTerm_ = term;
     votedFor_.reset();
+    persistHardStateLocked();
   }
 
   state_ = RaftState::FOLLOWER;
@@ -72,6 +79,11 @@ void RaftNode::becomeCandidate() {
   state_ = RaftState::CANDIDATE;
   votedFor_ = nodeId_;
   leaderId_.reset();
+
+  // The new term and the self-vote must be durable before we solicit votes,
+  // or a crash-and-restart could produce a second vote in this same term.
+  persistHardStateLocked();
+
   election_->resetTimer();
 
   LOG_INFO << "Node " << nodeId_ << " became candidate for term "
@@ -265,10 +277,12 @@ void RaftNode::handleRequestVote(uint64_t term, uint32_t candidateId,
   std::lock_guard<std::mutex> lock(mutex_);
 
   // If term > currentTerm, step down
+  bool stateChanged = false;
   if (term > currentTerm_) {
     currentTerm_ = term;
     state_ = RaftState::FOLLOWER;
     votedFor_.reset();
+    stateChanged = true;
   }
 
   responseTerm = currentTerm_;
@@ -286,8 +300,15 @@ void RaftNode::handleRequestVote(uint64_t term, uint32_t candidateId,
   voteGranted = granted;
 
   if (granted) {
+    stateChanged = true;
     LOG_INFO << "Granted vote to node " << candidateId << " for term " << term;
     election_->resetTimer();
+  }
+
+  // Durable before the reply goes out. Answering first and persisting later
+  // would let a crash erase a vote the candidate has already counted.
+  if (stateChanged) {
+    persistHardStateLocked();
   }
 }
 
@@ -315,6 +336,8 @@ void RaftNode::handleAppendEntries(uint64_t term, uint32_t leaderId,
     currentTerm_ = term;
     state_ = RaftState::FOLLOWER;
     votedFor_.reset();
+    // Durable before we acknowledge this leader.
+    persistHardStateLocked();
   }
 
   leaderId_ = leaderId;
@@ -347,46 +370,100 @@ void RaftNode::handleAppendEntries(uint64_t term, uint32_t leaderId,
   matchIndex = log_.lastIndex();
 }
 
-void RaftNode::persistState(const std::string &path) {
-  std::ofstream file(path, std::ios::binary | std::ios::trunc);
-  if (!file.is_open()) {
-    LOG_ERROR << "Failed to persist state to " << path;
+void RaftNode::persistHardStateLocked() {
+  // Raft requires currentTerm and votedFor to be durable BEFORE the node
+  // replies to any RPC that changed them. Persisting only at graceful shutdown
+  // -- which is what this used to do -- lets a crashed node forget its vote
+  // and vote a second time in the same term, which breaks election safety.
+  if (statePath_.empty()) {
     return;
   }
 
-  uint64_t term = currentTerm_;
-  file.write(reinterpret_cast<const char *>(&term), 8);
-
+  std::string buf;
+  for (int i = 7; i >= 0; --i) {
+    buf.push_back(static_cast<char>((currentTerm_.load() >> (i * 8)) & 0xFF));
+  }
   uint32_t voted = votedFor_.value_or(UINT32_MAX);
-  file.write(reinterpret_cast<const char *>(&voted), 4);
+  for (int i = 3; i >= 0; --i) {
+    buf.push_back(static_cast<char>((voted >> (i * 8)) & 0xFF));
+  }
 
-  file.close();
+  std::string tmpPath = statePath_ + ".tmp";
+  int fd = ::open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) {
+    LOG_ERROR << "Failed to open temp state file: " << tmpPath;
+    return;
+  }
+
+  bool ok = true;
+  size_t written = 0;
+  while (written < buf.size()) {
+    ssize_t n = ::write(fd, buf.data() + written, buf.size() - written);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      ok = false;
+      break;
+    }
+    written += static_cast<size_t>(n);
+  }
+  ::close(fd);
+
+  // Temp file + rename, so a crash mid-write cannot leave a half-updated term.
+  if (!ok || !atomicInstall(tmpPath, statePath_)) {
+    LOG_ERROR << "Failed to persist Raft hard state to " << statePath_;
+  }
+}
+
+void RaftNode::persistState(const std::string &path) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    statePath_ = path;
+    persistHardStateLocked();
+  }
 
   // Also persist log
   log_.persist(path + ".log");
 }
 
 void RaftNode::loadState(const std::string &path) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    statePath_ = path;
+  }
+
   std::ifstream file(path, std::ios::binary);
   if (!file.is_open()) {
     LOG_DEBUG << "No existing state file, starting fresh";
-    return;
+  } else {
+    std::string data((std::istreambuf_iterator<char>(file)),
+                     std::istreambuf_iterator<char>());
+    file.close();
+
+    if (data.size() >= 12) {
+      uint64_t term = 0;
+      for (int i = 0; i < 8; ++i) {
+        term = (term << 8) | static_cast<uint8_t>(data[i]);
+      }
+      uint32_t voted = 0;
+      for (int i = 0; i < 4; ++i) {
+        voted = (voted << 8) | static_cast<uint8_t>(data[8 + i]);
+      }
+
+      std::lock_guard<std::mutex> lock(mutex_);
+      currentTerm_ = term;
+      if (voted != UINT32_MAX) {
+        votedFor_ = voted;
+      } else {
+        votedFor_.reset();
+      }
+    } else {
+      LOG_WARN << "Raft state file too short, ignoring: " << path;
+    }
   }
 
-  uint64_t term = 0;
-  file.read(reinterpret_cast<char *>(&term), 8);
-  currentTerm_ = term;
-
-  uint32_t voted = 0;
-  file.read(reinterpret_cast<char *>(&voted), 4);
-  if (voted != UINT32_MAX) {
-    votedFor_ = voted;
-  }
-
-  file.close();
-
-  // Load log
-  log_.loadFrom(path + ".log");
+  // Bind the log to its file so subsequent appends are durable.
+  log_.openAt(path + ".log");
 
   LOG_INFO << "Loaded state: term=" << currentTerm_.load() << ", votedFor="
            << (votedFor_.has_value() ? std::to_string(votedFor_.value())
