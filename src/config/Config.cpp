@@ -31,6 +31,10 @@ Config::Config() {
   // Durable by default. "none" trades crash safety for throughput and is
   // intended for benchmarking only.
   walSyncMode_ = getEnv("VERTEX_WAL_SYNC", "group");
+  commitTimeoutMs_ = getEnvInt("VERTEX_COMMIT_TIMEOUT_MS", 5000);
+
+  // Linearizable by default; stale reads are opt-in.
+  allowStaleReads_ = getEnvBool("VERTEX_ALLOW_STALE_READS", false);
 
   // Compaction
   compactionEnabled_ = getEnvBool("VERTEX_COMPACTION_ENABLED", true);

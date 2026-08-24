@@ -1,5 +1,7 @@
 #pragma once
 
+#include <mutex>
+
 #include "raft/RaftLog.h"
 #include <cstdint>
 #include <functional>
@@ -34,10 +36,10 @@ public:
                           const SendEntriesCallback &send);
 
   // Handle successful replication response
-  void handleSuccess(uint32_t peerId, uint64_t matchIndex);
+  void handleSuccessLocked(uint32_t peerId, uint64_t matchIndex);
 
   // Handle failed replication (log inconsistency)
-  void handleFailure(uint32_t peerId);
+  void handleFailureLocked(uint32_t peerId);
 
   // Get the commit index (highest index replicated to majority)
   uint64_t computeCommitIndex(const RaftLog &log, uint64_t currentTerm) const;
@@ -51,6 +53,14 @@ public:
                       const RaftLog &log, const SendEntriesCallback &send);
 
 private:
+  /**
+   * Guards nextIndex_ and matchIndex_.
+   *
+   * initializeLeaderState() writes them from becomeLeader() on the election
+   * thread while heartbeatLoop() reads and updates them on its own thread.
+   */
+  mutable std::mutex mutex_;
+
   uint32_t nodeId_;
   std::vector<uint32_t> peerIds_;
 

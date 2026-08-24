@@ -254,10 +254,24 @@ CMakeFiles/vertex_core.dir/src/raft/RaftLog.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/vertex_core.dir/src/raft/RaftLog.cpp.s"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/RaftLog.cpp -o CMakeFiles/vertex_core.dir/src/raft/RaftLog.cpp.s
 
+CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o: CMakeFiles/vertex_core.dir/flags.make
+CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Command.cpp
+CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o"
+	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o -MF CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o.d -o CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Command.cpp
+
+CMakeFiles/vertex_core.dir/src/raft/Command.cpp.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/vertex_core.dir/src/raft/Command.cpp.i"
+	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Command.cpp > CMakeFiles/vertex_core.dir/src/raft/Command.cpp.i
+
+CMakeFiles/vertex_core.dir/src/raft/Command.cpp.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/vertex_core.dir/src/raft/Command.cpp.s"
+	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Command.cpp -o CMakeFiles/vertex_core.dir/src/raft/Command.cpp.s
+
 CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Election.cpp
 CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_14) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o -MF CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o.d -o CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Election.cpp
 
 CMakeFiles/vertex_core.dir/src/raft/Election.cpp.i: cmake_force
@@ -271,7 +285,7 @@ CMakeFiles/vertex_core.dir/src/raft/Election.cpp.s: cmake_force
 CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Replication.cpp
 CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_15) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o -MF CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o.d -o CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Replication.cpp
 
 CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.i: cmake_force
@@ -285,7 +299,7 @@ CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.s: cmake_force
 CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/RaftNode.cpp
 CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_16) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building CXX object CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o -MF CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o.d -o CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/RaftNode.cpp
 
 CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.i: cmake_force
@@ -299,7 +313,7 @@ CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.s: cmake_force
 CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/KVServiceImpl.cpp
 CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_17) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o -MF CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o.d -o CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/KVServiceImpl.cpp
 
 CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.i: cmake_force
@@ -313,7 +327,7 @@ CMakeFiles/vertex_core.dir/src/rpc/KVServiceImpl.cpp.s: cmake_force
 CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/RaftServiceImpl.cpp
 CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_18) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o -MF CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o.d -o CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/RaftServiceImpl.cpp
 
 CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.i: cmake_force
@@ -327,7 +341,7 @@ CMakeFiles/vertex_core.dir/src/rpc/RaftServiceImpl.cpp.s: cmake_force
 CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/Server.cpp
 CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_19) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o -MF CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o.d -o CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/Server.cpp
 
 CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.i: cmake_force
@@ -341,7 +355,7 @@ CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.s: cmake_force
 CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o: CMakeFiles/vertex_core.dir/flags.make
 CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o: /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/RaftClient.cpp
 CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o: CMakeFiles/vertex_core.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_20) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Building CXX object CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o -MF CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o.d -o CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o -c /Users/maverickrajeev/Documents/projects/vertex-kv/src/rpc/RaftClient.cpp
 
 CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.i: cmake_force
@@ -367,6 +381,7 @@ vertex_core_OBJECTS = \
 "CMakeFiles/vertex_core.dir/src/storage/Compaction.cpp.o" \
 "CMakeFiles/vertex_core.dir/src/storage/StorageEngine.cpp.o" \
 "CMakeFiles/vertex_core.dir/src/raft/RaftLog.cpp.o" \
+"CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o" \
 "CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o" \
 "CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o" \
 "CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o" \
@@ -391,6 +406,7 @@ libvertex_core.a: CMakeFiles/vertex_core.dir/src/storage/SSTableReader.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/storage/Compaction.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/storage/StorageEngine.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/raft/RaftLog.cpp.o
+libvertex_core.a: CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/raft/Election.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/raft/Replication.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/raft/RaftNode.cpp.o
@@ -400,7 +416,7 @@ libvertex_core.a: CMakeFiles/vertex_core.dir/src/rpc/Server.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/src/rpc/RaftClient.cpp.o
 libvertex_core.a: CMakeFiles/vertex_core.dir/build.make
 libvertex_core.a: CMakeFiles/vertex_core.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_21) "Linking CXX static library libvertex_core.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles --progress-num=$(CMAKE_PROGRESS_22) "Linking CXX static library libvertex_core.a"
 	$(CMAKE_COMMAND) -P CMakeFiles/vertex_core.dir/cmake_clean_target.cmake
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/vertex_core.dir/link.txt --verbose=$(VERBOSE)
 

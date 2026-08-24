@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <mutex>
 #include <random>
 #include <string>
 #include <vector>
@@ -63,10 +64,23 @@ public:
   void setTimeoutRange(int minMs, int maxMs);
 
 private:
-  std::chrono::milliseconds randomizeTimeout();
+  // Caller must hold mutex_.
+  std::chrono::milliseconds randomizeTimeoutLocked();
 
   uint32_t nodeId_;
   std::vector<uint32_t> peerIds_;
+
+  /**
+   * Guards the timer state and the RNG.
+   *
+   * resetTimer() is reached from at least three threads -- the election loop,
+   * the heartbeat thread (via becomeFollower) and any RPC handler thread
+   * granting a vote or accepting a leader -- while timeUntilTimeout() reads it
+   * concurrently. std::mt19937 in particular is not merely torn by concurrent
+   * use, its internal state is corrupted. ThreadSanitizer reports this on the
+   * three-node cluster test.
+   */
+  mutable std::mutex mutex_;
 
   // Timer state
   std::chrono::steady_clock::time_point lastReset_;

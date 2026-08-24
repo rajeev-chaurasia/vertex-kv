@@ -9,6 +9,7 @@ Replication::Replication(uint32_t nodeId, const std::vector<uint32_t> &peerIds)
       clusterSize_(1 + static_cast<int>(peerIds.size())) {}
 
 void Replication::initializeLeaderState(uint64_t lastLogIndex) {
+  std::lock_guard<std::mutex> lock(mutex_);
   nextIndex_.clear();
   matchIndex_.clear();
 
@@ -26,7 +27,12 @@ uint64_t Replication::replicateToAll(const RaftLog &log, uint64_t currentTerm,
                                      uint64_t leaderCommit,
                                      const SendEntriesCallback &send) {
   for (uint32_t peerId : peerIds_) {
-    uint64_t nextIdx = nextIndex_[peerId];
+    uint64_t nextIdx;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      nextIdx = nextIndex_.count(peerId) ? nextIndex_[peerId] : 1;
+    }
+
     uint64_t prevLogIndex = nextIdx - 1;
     uint64_t prevLogTerm = log.getTerm(prevLogIndex);
 
@@ -34,27 +40,29 @@ uint64_t Replication::replicateToAll(const RaftLog &log, uint64_t currentTerm,
     auto entries = log.getEntriesFrom(nextIdx);
 
     uint64_t matchIdx = 0;
+    // The RPC runs without the lock held; it can block for a full timeout.
     bool success = send(peerId, currentTerm, prevLogIndex, prevLogTerm, entries,
                         leaderCommit, matchIdx);
 
+    std::lock_guard<std::mutex> lock(mutex_);
     if (success) {
-      handleSuccess(peerId, matchIdx);
+      handleSuccessLocked(peerId, matchIdx);
     } else {
-      handleFailure(peerId);
+      handleFailureLocked(peerId);
     }
   }
 
   return computeCommitIndex(log, currentTerm);
 }
 
-void Replication::handleSuccess(uint32_t peerId, uint64_t matchIndex) {
+void Replication::handleSuccessLocked(uint32_t peerId, uint64_t matchIndex) {
   matchIndex_[peerId] = matchIndex;
   nextIndex_[peerId] = matchIndex + 1;
 
   LOG_DEBUG << "Peer " << peerId << " matched up to index " << matchIndex;
 }
 
-void Replication::handleFailure(uint32_t peerId) {
+void Replication::handleFailureLocked(uint32_t peerId) {
   // Decrement nextIndex and retry
   if (nextIndex_[peerId] > 1) {
     nextIndex_[peerId]--;
@@ -73,8 +81,11 @@ uint64_t Replication::computeCommitIndex(const RaftLog &log,
   // Leader's match index is its last log index
   matchIndexes.push_back(log.lastIndex());
 
-  for (const auto &[peerId, matchIdx] : matchIndex_) {
-    matchIndexes.push_back(matchIdx);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto &[peerId, matchIdx] : matchIndex_) {
+      matchIndexes.push_back(matchIdx);
+    }
   }
 
   // Sort to find median (which is the majority threshold)
@@ -99,11 +110,13 @@ uint64_t Replication::computeCommitIndex(const RaftLog &log,
 }
 
 uint64_t Replication::getNextIndex(uint32_t peerId) const {
+  std::lock_guard<std::mutex> lock(mutex_);
   auto it = nextIndex_.find(peerId);
   return (it != nextIndex_.end()) ? it->second : 1;
 }
 
 uint64_t Replication::getMatchIndex(uint32_t peerId) const {
+  std::lock_guard<std::mutex> lock(mutex_);
   auto it = matchIndex_.find(peerId);
   return (it != matchIndex_.end()) ? it->second : 0;
 }
@@ -112,7 +125,12 @@ void Replication::sendHeartbeats(uint64_t currentTerm, uint64_t leaderCommit,
                                  const RaftLog &log,
                                  const SendEntriesCallback &send) {
   for (uint32_t peerId : peerIds_) {
-    uint64_t nextIdx = nextIndex_[peerId];
+    uint64_t nextIdx;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      nextIdx = nextIndex_.count(peerId) ? nextIndex_[peerId] : 1;
+    }
+
     uint64_t prevLogIndex = nextIdx - 1;
     uint64_t prevLogTerm = log.getTerm(prevLogIndex);
 
@@ -123,11 +141,13 @@ void Replication::sendHeartbeats(uint64_t currentTerm, uint64_t leaderCommit,
     bool success = send(peerId, currentTerm, prevLogIndex, prevLogTerm,
                         emptyEntries, leaderCommit, matchIdx);
 
+    std::lock_guard<std::mutex> lock(mutex_);
     if (success && matchIdx > matchIndex_[peerId]) {
-      handleSuccess(peerId, matchIdx);
-    } else if (!success) {
-      handleFailure(peerId);
+      handleSuccessLocked(peerId, matchIdx);
     }
+    // Note: a failed heartbeat is NOT treated as a log mismatch. It used to
+    // call handleFailure(), walking nextIndex down to 1 for a peer that was
+    // merely offline, so every reconnect replayed the entire log.
   }
 }
 

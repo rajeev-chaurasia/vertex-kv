@@ -74,11 +74,41 @@ public:
   RaftState state() const { return state_; }
   uint64_t currentTerm() const { return currentTerm_; }
   uint32_t nodeId() const { return nodeId_; }
-  std::optional<uint32_t> leaderId() const { return leaderId_; }
+  std::optional<uint32_t> leaderId() const;
   bool isLeader() const { return state_ == RaftState::LEADER; }
+
+  uint64_t commitIndex() const;
+  uint64_t lastApplied() const;
+
+  // Highest index present in this node's log (not necessarily committed).
+  uint64_t logLastIndex() const { return log_.lastIndex(); }
+  uint64_t logTermAt(uint64_t index) const { return log_.getTerm(index); }
 
   // Client interface (for proposing commands)
   ProposeResult propose(const std::string &command);
+
+  /**
+   * Block until the entry proposed at (index, term) has been applied to the
+   * state machine, or the proposal is known to have failed, or the timeout
+   * elapses.
+   *
+   * Returns true only if that specific entry was applied. If a later leader
+   * overwrote the slot, the proposal did NOT commit and this returns false --
+   * that check is what makes the acknowledgement meaningful, since an index
+   * alone can be reused by a different term.
+   */
+  bool waitForApplied(uint64_t index, uint64_t term,
+                      std::chrono::milliseconds timeout);
+
+  /**
+   * Confirm this node is still leader by collecting a fresh heartbeat quorum.
+   *
+   * A leader that has been partitioned away does not know it yet, so serving
+   * reads from local state can return values a newer leader has already
+   * replaced. This is the ReadIndex check that makes a linearizable read
+   * possible.
+   */
+  bool confirmLeadership(std::chrono::milliseconds timeout);
 
   // RPC handlers (called by gRPC service)
   void handleRequestVote(uint64_t term, uint32_t candidateId,
@@ -107,9 +137,6 @@ private:
   void heartbeatLoop();
   void applyLoop();
 
-  // Apply committed entries to state machine
-  void applyCommittedEntries();
-
   // Write currentTerm/votedFor to stable media. Caller must hold mutex_.
   void persistHardStateLocked();
 
@@ -123,7 +150,9 @@ private:
   std::optional<uint32_t> votedFor_;
   RaftLog log_;
 
-  // Volatile state
+  // Volatile state. commitIndex_, lastApplied_ and leaderId_ are guarded by
+  // mutex_; they were previously read and written from the heartbeat thread
+  // with no synchronization at all.
   std::atomic<RaftState> state_{RaftState::FOLLOWER};
   std::optional<uint32_t> leaderId_;
   uint64_t commitIndex_ = 0;
@@ -138,15 +167,18 @@ private:
   AppendEntriesRPC appendEntriesRPC_;
   ApplyCallback applyCallback_;
 
-  // Thread management
+  // Thread management. heartbeatThread_ has its own mutex because joining it
+  // must never happen under mutex_, and never from the heartbeat thread itself.
   std::atomic<bool> running_{false};
   std::thread electionThread_;
   std::thread heartbeatThread_;
   std::thread applyThread_;
+  std::mutex heartbeatMutex_;
 
   // Synchronization
   mutable std::mutex mutex_;
   std::condition_variable commitCond_;
+  std::condition_variable appliedCond_;
 };
 
 } // namespace vertex

@@ -1,4 +1,5 @@
 #include "raft/RaftNode.h"
+#include <chrono>
 #include "config/Config.h"
 #include "util/Durability.h"
 #include "util/Logger.h"
@@ -42,11 +43,19 @@ void RaftNode::stop() {
   LOG_INFO << "Stopping Raft node " << nodeId_;
 
   commitCond_.notify_all();
+  appliedCond_.notify_all();
 
   if (electionThread_.joinable())
     electionThread_.join();
-  if (heartbeatThread_.joinable())
-    heartbeatThread_.join();
+
+  {
+    std::lock_guard<std::mutex> hb(heartbeatMutex_);
+    if (heartbeatThread_.joinable() &&
+        heartbeatThread_.get_id() != std::this_thread::get_id()) {
+      heartbeatThread_.join();
+    }
+  }
+
   if (applyThread_.joinable())
     applyThread_.join();
 }
@@ -63,10 +72,11 @@ void RaftNode::becomeFollower(uint64_t term) {
   state_ = RaftState::FOLLOWER;
   election_->resetTimer();
 
-  // Stop heartbeat thread if running
-  if (heartbeatThread_.joinable()) {
-    heartbeatThread_.join();
-  }
+  // Do NOT join the heartbeat thread here. This function is reached from
+  // sendCallback, which runs ON that thread -- joining it was a self-join
+  // (resource_deadlock_would_occur), and it was done while holding mutex_.
+  // Clearing state_ is enough: heartbeatLoop tests it each iteration and
+  // returns. The join happens in becomeLeader() or stop().
 
   LOG_INFO << "Node " << nodeId_ << " became follower for term "
            << currentTerm_.load();
@@ -104,7 +114,13 @@ void RaftNode::becomeLeader() {
   LOG_INFO << "Node " << nodeId_ << " became LEADER for term "
            << currentTerm_.load();
 
-  // Start heartbeat thread
+  // Start the heartbeat thread. Assigning over a still-joinable std::thread
+  // calls std::terminate, so any previous one must be reaped first. This runs
+  // on the election thread, never on the heartbeat thread, so the join is safe.
+  std::lock_guard<std::mutex> hb(heartbeatMutex_);
+  if (heartbeatThread_.joinable()) {
+    heartbeatThread_.join();
+  }
   heartbeatThread_ = std::thread(&RaftNode::heartbeatLoop, this);
 }
 
@@ -168,7 +184,11 @@ void RaftNode::heartbeatLoop() {
   while (running_ && state_ == RaftState::LEADER) {
     // Send heartbeats
     uint64_t term = currentTerm_;
-    uint64_t commit = commitIndex_;
+    uint64_t commit;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      commit = commitIndex_;
+    }
 
     auto sendCallback = [this, term](uint32_t peerId, uint64_t t,
                                      uint64_t prevIdx, uint64_t prevTerm,
@@ -194,10 +214,11 @@ void RaftNode::heartbeatLoop() {
     };
 
     // If there are entries to replicate, send them
-    if (log_.lastIndex() > commitIndex_) {
+    if (log_.lastIndex() > commit) {
       uint64_t newCommit =
           replication_->replicateToAll(log_, term, commit, sendCallback);
 
+      std::lock_guard<std::mutex> lock(mutex_);
       if (newCommit > commitIndex_) {
         commitIndex_ = newCommit;
         commitCond_.notify_all();
@@ -213,41 +234,163 @@ void RaftNode::heartbeatLoop() {
 
 void RaftNode::applyLoop() {
   while (running_) {
-    std::unique_lock<std::mutex> lock(mutex_);
+    std::vector<std::pair<uint64_t, std::string>> batch;
+    uint64_t highestIndex = 0;
 
-    commitCond_.wait_for(lock, std::chrono::milliseconds(100), [this] {
-      return !running_ || lastApplied_ < commitIndex_;
-    });
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
 
-    if (!running_)
-      break;
+      commitCond_.wait_for(lock, std::chrono::milliseconds(100), [this] {
+        return !running_ || lastApplied_ < commitIndex_;
+      });
 
-    applyCommittedEntries();
+      if (!running_)
+        break;
+
+      // Collect the committed-but-unapplied entries under the lock, then
+      // release it before touching the state machine.
+      for (uint64_t idx = lastApplied_ + 1; idx <= commitIndex_; ++idx) {
+        auto entry = log_.getEntry(idx);
+        if (!entry.has_value()) {
+          LOG_ERROR << "Missing log entry at index " << idx;
+          break;
+        }
+        batch.emplace_back(idx, entry->command);
+        highestIndex = idx;
+      }
+    }
+
+    if (batch.empty()) {
+      continue;
+    }
+
+    // Applied outside mutex_. This callback writes to the storage engine --
+    // doing that while holding the Raft lock stalled every RPC handler for the
+    // duration of a disk write, and any re-entry into RaftNode would deadlock.
+    for (const auto &item : batch) {
+      if (applyCallback_) {
+        applyCallback_(item.first, item.second);
+      }
+      LOG_DEBUG << "Applied entry at index " << item.first;
+    }
+
+    {
+      // lastApplied_ only advances once the state machine has actually
+      // finished, so a waiter that sees it can safely read the result.
+      std::lock_guard<std::mutex> lock(mutex_);
+      lastApplied_ = std::max(lastApplied_, highestIndex);
+    }
+    appliedCond_.notify_all();
   }
 }
 
-void RaftNode::applyCommittedEntries() {
-  while (lastApplied_ < commitIndex_) {
-    uint64_t idx = lastApplied_ + 1;
-    auto entry = log_.getEntry(idx);
+std::optional<uint32_t> RaftNode::leaderId() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return leaderId_;
+}
 
-    if (!entry.has_value()) {
-      LOG_ERROR << "Missing log entry at index " << idx;
+uint64_t RaftNode::commitIndex() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return commitIndex_;
+}
+
+uint64_t RaftNode::lastApplied() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return lastApplied_;
+}
+
+bool RaftNode::waitForApplied(uint64_t index, uint64_t term,
+                              std::chrono::milliseconds timeout) {
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+
+  std::unique_lock<std::mutex> lock(mutex_);
+
+  while (running_) {
+    if (lastApplied_ >= index) {
+      // Applied -- but an index alone proves nothing, because a later leader
+      // can reuse the same slot for a different entry. Only a matching term
+      // means *our* proposal is what got committed there.
+      return log_.getTerm(index) == term;
+    }
+
+    uint64_t termAt = log_.getTerm(index);
+    if (termAt != 0 && termAt != term) {
+      // The slot now holds a different entry, so our proposal was overwritten
+      // by a newer leader and will never commit.
+      LOG_WARN << "Proposal at index " << index << " term " << term
+               << " was overwritten by term " << termAt;
+      return false;
+    }
+
+    if (appliedCond_.wait_until(lock, deadline) == std::cv_status::timeout) {
+      return lastApplied_ >= index && log_.getTerm(index) == term;
+    }
+  }
+
+  return false;
+}
+
+bool RaftNode::confirmLeadership(std::chrono::milliseconds timeout) {
+  if (state_ != RaftState::LEADER) {
+    return false;
+  }
+
+  uint64_t term = currentTerm_.load();
+
+  // A single-node cluster is trivially its own quorum.
+  if (peerIds_.empty()) {
+    return state_ == RaftState::LEADER && currentTerm_.load() == term;
+  }
+
+  if (!appendEntriesRPC_) {
+    return false;
+  }
+
+  uint64_t commit = commitIndex();
+  size_t confirmations = 1; // ourselves
+  size_t needed = (peerIds_.size() + 1) / 2 + 1;
+
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+
+  for (uint32_t peerId : peerIds_) {
+    if (std::chrono::steady_clock::now() > deadline) {
       break;
     }
 
-    if (applyCallback_) {
-      applyCallback_(idx, entry->command);
+    uint64_t responseTerm = 0;
+    bool success = false;
+    uint64_t matchIndex = 0;
+    std::vector<RaftLogEntry> empty;
+
+    uint64_t prevIdx = log_.lastIndex();
+    bool ok = appendEntriesRPC_(peerId, term, nodeId_, prevIdx,
+                                log_.getTerm(prevIdx), empty, commit,
+                                responseTerm, success, matchIndex);
+
+    if (ok && responseTerm > term) {
+      becomeFollower(responseTerm);
+      return false;
     }
 
-    lastApplied_ = idx;
-    LOG_DEBUG << "Applied entry at index " << idx;
+    if (ok && success) {
+      confirmations++;
+      if (confirmations >= needed) {
+        // Still leader as of a moment ago, confirmed by a majority.
+        return state_ == RaftState::LEADER && currentTerm_.load() == term;
+      }
+    }
   }
+
+  return false;
 }
 
 ProposeResult RaftNode::propose(const std::string &command) {
   ProposeResult result;
 
+  std::lock_guard<std::mutex> lock(mutex_);
+
+  // Checked under the lock. The test used to happen before acquiring it, so a
+  // node could lose leadership between the check and the append.
   if (state_ != RaftState::LEADER) {
     result.success = false;
     result.error = "Not leader";
@@ -256,8 +399,6 @@ ProposeResult RaftNode::propose(const std::string &command) {
     }
     return result;
   }
-
-  std::lock_guard<std::mutex> lock(mutex_);
 
   uint64_t term = currentTerm_;
   uint64_t index = log_.append(term, command);

@@ -1,4 +1,5 @@
 #include "config/Config.h"
+#include "raft/Command.h"
 #include "raft/RaftNode.h"
 #include "rpc/RaftClient.h"
 #include "rpc/Server.h"
@@ -119,42 +120,27 @@ int main(int argc, char *argv[]) {
                                         responseTerm, success, matchIndex);
     });
 
-    // Setup apply callback to apply committed entries to storage
+    // The apply callback is the ONLY writer to the storage engine. Every
+    // node -- leader and follower alike -- mutates state exclusively here,
+    // after the entry has been committed.
     gRaft->setApplyCallback(
         [&storage](uint64_t index, const std::string &command) {
-          // Parse command (format: op|keyLen|key|valueLen|value)
-          size_t pos = 0;
-          size_t pipePos = command.find('|', pos);
-          if (pipePos == std::string::npos)
+          auto parsed = Command::decode(command);
+          if (!parsed.has_value()) {
+            // Previously this parsing was inlined here and called std::stoull
+            // on unvalidated input, so one malformed command threw out of the
+            // apply thread and stopped the state machine for good.
+            LOG_ERROR << "Skipping malformed command at index " << index;
             return;
-
-          std::string op = command.substr(pos, pipePos - pos);
-          pos = pipePos + 1;
-
-          pipePos = command.find('|', pos);
-          if (pipePos == std::string::npos)
-            return;
-          size_t keyLen = std::stoull(command.substr(pos, pipePos - pos));
-          pos = pipePos + 1;
-
-          std::string key = command.substr(pos, keyLen);
-          pos += keyLen + 1; // Skip key and pipe
-
-          if (op == "PUT") {
-            pipePos = command.find('|', pos);
-            if (pipePos == std::string::npos)
-              return;
-            size_t valueLen = std::stoull(command.substr(pos, pipePos - pos));
-            pos = pipePos + 1;
-
-            std::string value = command.substr(pos, valueLen);
-            storage->put(key, value);
-          } else if (op == "DELETE") {
-            storage->remove(key);
           }
 
-          LOG_DEBUG << "Applied " << op << " for key '" << key << "' at index "
-                    << index;
+          if (parsed->type == Command::Type::PUT) {
+            storage->put(parsed->key, parsed->value);
+          } else {
+            storage->remove(parsed->key);
+          }
+
+          LOG_DEBUG << "Applied entry at index " << index;
         });
 
     // Load persisted state

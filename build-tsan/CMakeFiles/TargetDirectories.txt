@@ -7,6 +7,9 @@
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_sstable.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_compaction.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_raft_log.dir
+/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_raft_state.dir
+/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_raft_cluster.dir
+/Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_command.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test_storage_engine.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/bench_throughput.dir
 /Users/maverickrajeev/Documents/projects/vertex-kv/build-tsan/CMakeFiles/test.dir

@@ -97,6 +97,7 @@ set(CORE_SOURCES
     src/storage/Compaction.cpp
     src/storage/StorageEngine.cpp
     src/raft/RaftLog.cpp
+    src/raft/Command.cpp
     src/raft/Election.cpp
     src/raft/Replication.cpp
     src/raft/RaftNode.cpp
@@ -160,6 +161,14 @@ if(BUILD_TESTS)
     add_executable(test_raft_state tests/unit/test_raft_state.cpp)
     target_link_libraries(test_raft_state PRIVATE vertex_core gtest_main)
     add_test(NAME RaftHardStateTest COMMAND test_raft_state)
+    
+    add_executable(test_raft_cluster tests/unit/test_raft_cluster.cpp)
+    target_link_libraries(test_raft_cluster PRIVATE vertex_core gtest_main)
+    add_test(NAME RaftClusterTest COMMAND test_raft_cluster)
+    
+    add_executable(test_command tests/unit/test_command.cpp)
+    target_link_libraries(test_command PRIVATE vertex_core gtest_main)
+    add_test(NAME CommandTest COMMAND test_command)
     
     add_executable(test_storage_engine tests/integration/test_storage_engine.cpp)
     target_link_libraries(test_storage_engine PRIVATE vertex_core gtest_main)

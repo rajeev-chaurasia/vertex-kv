@@ -41,6 +41,13 @@ public:
     bool compactionEnabled() const { return compactionEnabled_; }
     int levelSizeMultiplier() const { return levelSizeMultiplier_; }
 
+    // How long a client write waits for its entry to be committed and applied
+    int commitTimeoutMs() const { return commitTimeoutMs_; }
+
+    // When true, reads are served from local state without confirming
+    // leadership. Faster, but no longer linearizable.
+    bool allowStaleReads() const { return allowStaleReads_; }
+
     // Raft timeouts
     int electionTimeoutMinMs() const { return electionTimeoutMinMs_; }
     int electionTimeoutMaxMs() const { return electionTimeoutMaxMs_; }
@@ -73,6 +80,8 @@ private:
     int electionTimeoutMaxMs_;
     int heartbeatMs_;
     int rpcTimeoutMs_;
+    int commitTimeoutMs_;
+    bool allowStaleReads_;
     std::string logLevel_;
 };
 

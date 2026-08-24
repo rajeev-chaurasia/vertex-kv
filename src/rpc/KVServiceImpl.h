@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kv_service.grpc.pb.h"
+#include "raft/Command.h"
 #include "raft/RaftNode.h"
 #include "storage/StorageEngine.h"
 #include <memory>
@@ -10,9 +11,14 @@ namespace vertex {
 /**
  * gRPC service implementation for client-facing KV operations.
  *
- * All write operations are routed through Raft for replication.
- * Read operations can be served directly (eventual consistency)
- * or routed through Raft (strong consistency).
+ * Write operations are proposed to Raft and acknowledged only once the entry
+ * has been committed and applied to the state machine. This service never
+ * writes to storage itself: the Raft apply loop is the single writer, which is
+ * what makes the acknowledgement mean anything.
+ *
+ * Reads are linearizable by default -- served only by a leader that has
+ * confirmed it still holds a quorum (ReadIndex). Set VERTEX_ALLOW_STALE_READS
+ * to serve them from local state instead.
  */
 class KVServiceImpl final : public ::vertex::KVService::Service {
 public:
@@ -37,16 +43,14 @@ public:
                           BatchResponse *response) override;
 
 private:
-  // Helper to serialize commands for Raft log
-  std::string serializeCommand(const std::string &op, const std::string &key,
-                               const std::string &value = "");
-
-  // Wait for a command to be committed and applied
-  bool waitForCommit(uint64_t index, uint64_t term,
-                     std::chrono::milliseconds timeout);
+  // Proposes a command and waits for it to be applied. Fills in the error
+  // string when it fails.
+  bool replicate(const Command &command, std::string &error);
 
   std::shared_ptr<StorageEngine> storage_;
   std::shared_ptr<RaftNode> raft_;
+  std::chrono::milliseconds commitTimeout_;
+  bool allowStaleReads_;
 };
 
 } // namespace vertex

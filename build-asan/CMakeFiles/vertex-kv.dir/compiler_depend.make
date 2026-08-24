@@ -954,6 +954,7 @@ CMakeFiles/vertex-kv.dir/src/main.cpp.o: /Users/maverickrajeev/Documents/project
   generated/raft_service.grpc.pb.h \
   generated/raft_service.pb.h \
   /Users/maverickrajeev/Documents/projects/vertex-kv/src/config/Config.h \
+  /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Command.h \
   /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Election.h \
   /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/RaftLog.h \
   /Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/RaftNode.h \
@@ -3656,6 +3657,8 @@ generated/kv_service.pb.h:
 /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__algorithm/partition_copy.h:
 
 /opt/homebrew/Cellar/abseil/20250814.1/include/absl/base/prefetch.h:
+
+/Users/maverickrajeev/Documents/projects/vertex-kv/src/raft/Command.h:
 
 /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__concepts/derived_from.h:
 

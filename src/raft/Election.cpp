@@ -13,11 +13,13 @@ Election::Election(uint32_t nodeId, const std::vector<uint32_t> &peerIds)
 }
 
 void Election::resetTimer() {
+  std::lock_guard<std::mutex> lock(mutex_);
   lastReset_ = std::chrono::steady_clock::now();
-  currentTimeout_ = randomizeTimeout();
+  currentTimeout_ = randomizeTimeoutLocked();
 }
 
 bool Election::isTimeoutElapsed() const {
+  std::lock_guard<std::mutex> lock(mutex_);
   auto now = std::chrono::steady_clock::now();
   auto elapsed =
       std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReset_);
@@ -25,6 +27,7 @@ bool Election::isTimeoutElapsed() const {
 }
 
 std::chrono::milliseconds Election::timeUntilTimeout() const {
+  std::lock_guard<std::mutex> lock(mutex_);
   auto now = std::chrono::steady_clock::now();
   auto elapsed =
       std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReset_);
@@ -116,11 +119,12 @@ bool Election::hasWonElection() const {
 void Election::resetVotes() { votesReceived_ = 0; }
 
 void Election::setTimeoutRange(int minMs, int maxMs) {
+  std::lock_guard<std::mutex> lock(mutex_);
   minTimeoutMs_ = minMs;
   maxTimeoutMs_ = maxMs;
 }
 
-std::chrono::milliseconds Election::randomizeTimeout() {
+std::chrono::milliseconds Election::randomizeTimeoutLocked() {
   std::uniform_int_distribution<int> dist(minTimeoutMs_, maxTimeoutMs_);
   return std::chrono::milliseconds(dist(rng_));
 }

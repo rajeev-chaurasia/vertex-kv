@@ -289,6 +289,45 @@ test_raft_log/fast:
 .PHONY : test_raft_log/fast
 
 #=============================================================================
+# Target rules for targets named test_raft_state
+
+# Build rule for target.
+test_raft_state: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test_raft_state
+.PHONY : test_raft_state
+
+# fast build rule for target.
+test_raft_state/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_state.dir/build.make CMakeFiles/test_raft_state.dir/build
+.PHONY : test_raft_state/fast
+
+#=============================================================================
+# Target rules for targets named test_raft_cluster
+
+# Build rule for target.
+test_raft_cluster: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test_raft_cluster
+.PHONY : test_raft_cluster
+
+# fast build rule for target.
+test_raft_cluster/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_cluster.dir/build.make CMakeFiles/test_raft_cluster.dir/build
+.PHONY : test_raft_cluster/fast
+
+#=============================================================================
+# Target rules for targets named test_command
+
+# Build rule for target.
+test_command: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test_command
+.PHONY : test_command
+
+# fast build rule for target.
+test_command/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_command.dir/build.make CMakeFiles/test_command.dir/build
+.PHONY : test_command/fast
+
+#=============================================================================
 # Target rules for targets named test_storage_engine
 
 # Build rule for target.
@@ -509,6 +548,30 @@ src/main.s: src/main.cpp.s
 src/main.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex-kv.dir/build.make CMakeFiles/vertex-kv.dir/src/main.cpp.s
 .PHONY : src/main.cpp.s
+
+src/raft/Command.o: src/raft/Command.cpp.o
+.PHONY : src/raft/Command.o
+
+# target to build an object file
+src/raft/Command.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_core.dir/build.make CMakeFiles/vertex_core.dir/src/raft/Command.cpp.o
+.PHONY : src/raft/Command.cpp.o
+
+src/raft/Command.i: src/raft/Command.cpp.i
+.PHONY : src/raft/Command.i
+
+# target to preprocess a source file
+src/raft/Command.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_core.dir/build.make CMakeFiles/vertex_core.dir/src/raft/Command.cpp.i
+.PHONY : src/raft/Command.cpp.i
+
+src/raft/Command.s: src/raft/Command.cpp.s
+.PHONY : src/raft/Command.s
+
+# target to generate assembly for a file
+src/raft/Command.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/vertex_core.dir/build.make CMakeFiles/vertex_core.dir/src/raft/Command.cpp.s
+.PHONY : src/raft/Command.cpp.s
 
 src/raft/Election.o: src/raft/Election.cpp.o
 .PHONY : src/raft/Election.o
@@ -1038,6 +1101,30 @@ tests/unit/test_bloom_filter.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_bloom_filter.dir/build.make CMakeFiles/test_bloom_filter.dir/tests/unit/test_bloom_filter.cpp.s
 .PHONY : tests/unit/test_bloom_filter.cpp.s
 
+tests/unit/test_command.o: tests/unit/test_command.cpp.o
+.PHONY : tests/unit/test_command.o
+
+# target to build an object file
+tests/unit/test_command.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_command.dir/build.make CMakeFiles/test_command.dir/tests/unit/test_command.cpp.o
+.PHONY : tests/unit/test_command.cpp.o
+
+tests/unit/test_command.i: tests/unit/test_command.cpp.i
+.PHONY : tests/unit/test_command.i
+
+# target to preprocess a source file
+tests/unit/test_command.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_command.dir/build.make CMakeFiles/test_command.dir/tests/unit/test_command.cpp.i
+.PHONY : tests/unit/test_command.cpp.i
+
+tests/unit/test_command.s: tests/unit/test_command.cpp.s
+.PHONY : tests/unit/test_command.s
+
+# target to generate assembly for a file
+tests/unit/test_command.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_command.dir/build.make CMakeFiles/test_command.dir/tests/unit/test_command.cpp.s
+.PHONY : tests/unit/test_command.cpp.s
+
 tests/unit/test_compaction.o: tests/unit/test_compaction.cpp.o
 .PHONY : tests/unit/test_compaction.o
 
@@ -1086,6 +1173,30 @@ tests/unit/test_memtable.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_memtable.dir/build.make CMakeFiles/test_memtable.dir/tests/unit/test_memtable.cpp.s
 .PHONY : tests/unit/test_memtable.cpp.s
 
+tests/unit/test_raft_cluster.o: tests/unit/test_raft_cluster.cpp.o
+.PHONY : tests/unit/test_raft_cluster.o
+
+# target to build an object file
+tests/unit/test_raft_cluster.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_cluster.dir/build.make CMakeFiles/test_raft_cluster.dir/tests/unit/test_raft_cluster.cpp.o
+.PHONY : tests/unit/test_raft_cluster.cpp.o
+
+tests/unit/test_raft_cluster.i: tests/unit/test_raft_cluster.cpp.i
+.PHONY : tests/unit/test_raft_cluster.i
+
+# target to preprocess a source file
+tests/unit/test_raft_cluster.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_cluster.dir/build.make CMakeFiles/test_raft_cluster.dir/tests/unit/test_raft_cluster.cpp.i
+.PHONY : tests/unit/test_raft_cluster.cpp.i
+
+tests/unit/test_raft_cluster.s: tests/unit/test_raft_cluster.cpp.s
+.PHONY : tests/unit/test_raft_cluster.s
+
+# target to generate assembly for a file
+tests/unit/test_raft_cluster.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_cluster.dir/build.make CMakeFiles/test_raft_cluster.dir/tests/unit/test_raft_cluster.cpp.s
+.PHONY : tests/unit/test_raft_cluster.cpp.s
+
 tests/unit/test_raft_log.o: tests/unit/test_raft_log.cpp.o
 .PHONY : tests/unit/test_raft_log.o
 
@@ -1109,6 +1220,30 @@ tests/unit/test_raft_log.s: tests/unit/test_raft_log.cpp.s
 tests/unit/test_raft_log.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_log.dir/build.make CMakeFiles/test_raft_log.dir/tests/unit/test_raft_log.cpp.s
 .PHONY : tests/unit/test_raft_log.cpp.s
+
+tests/unit/test_raft_state.o: tests/unit/test_raft_state.cpp.o
+.PHONY : tests/unit/test_raft_state.o
+
+# target to build an object file
+tests/unit/test_raft_state.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_state.dir/build.make CMakeFiles/test_raft_state.dir/tests/unit/test_raft_state.cpp.o
+.PHONY : tests/unit/test_raft_state.cpp.o
+
+tests/unit/test_raft_state.i: tests/unit/test_raft_state.cpp.i
+.PHONY : tests/unit/test_raft_state.i
+
+# target to preprocess a source file
+tests/unit/test_raft_state.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_state.dir/build.make CMakeFiles/test_raft_state.dir/tests/unit/test_raft_state.cpp.i
+.PHONY : tests/unit/test_raft_state.cpp.i
+
+tests/unit/test_raft_state.s: tests/unit/test_raft_state.cpp.s
+.PHONY : tests/unit/test_raft_state.s
+
+# target to generate assembly for a file
+tests/unit/test_raft_state.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/test_raft_state.dir/build.make CMakeFiles/test_raft_state.dir/tests/unit/test_raft_state.cpp.s
+.PHONY : tests/unit/test_raft_state.cpp.s
 
 tests/unit/test_sstable.o: tests/unit/test_sstable.cpp.o
 .PHONY : tests/unit/test_sstable.o
@@ -1177,9 +1312,12 @@ help:
 	@echo "... gtest"
 	@echo "... gtest_main"
 	@echo "... test_bloom_filter"
+	@echo "... test_command"
 	@echo "... test_compaction"
 	@echo "... test_memtable"
+	@echo "... test_raft_cluster"
 	@echo "... test_raft_log"
+	@echo "... test_raft_state"
 	@echo "... test_sstable"
 	@echo "... test_storage_engine"
 	@echo "... test_wal"
@@ -1204,6 +1342,9 @@ help:
 	@echo "... src/main.o"
 	@echo "... src/main.i"
 	@echo "... src/main.s"
+	@echo "... src/raft/Command.o"
+	@echo "... src/raft/Command.i"
+	@echo "... src/raft/Command.s"
 	@echo "... src/raft/Election.o"
 	@echo "... src/raft/Election.i"
 	@echo "... src/raft/Election.s"
@@ -1270,15 +1411,24 @@ help:
 	@echo "... tests/unit/test_bloom_filter.o"
 	@echo "... tests/unit/test_bloom_filter.i"
 	@echo "... tests/unit/test_bloom_filter.s"
+	@echo "... tests/unit/test_command.o"
+	@echo "... tests/unit/test_command.i"
+	@echo "... tests/unit/test_command.s"
 	@echo "... tests/unit/test_compaction.o"
 	@echo "... tests/unit/test_compaction.i"
 	@echo "... tests/unit/test_compaction.s"
 	@echo "... tests/unit/test_memtable.o"
 	@echo "... tests/unit/test_memtable.i"
 	@echo "... tests/unit/test_memtable.s"
+	@echo "... tests/unit/test_raft_cluster.o"
+	@echo "... tests/unit/test_raft_cluster.i"
+	@echo "... tests/unit/test_raft_cluster.s"
 	@echo "... tests/unit/test_raft_log.o"
 	@echo "... tests/unit/test_raft_log.i"
 	@echo "... tests/unit/test_raft_log.s"
+	@echo "... tests/unit/test_raft_state.o"
+	@echo "... tests/unit/test_raft_state.i"
+	@echo "... tests/unit/test_raft_state.s"
 	@echo "... tests/unit/test_sstable.o"
 	@echo "... tests/unit/test_sstable.i"
 	@echo "... tests/unit/test_sstable.s"
