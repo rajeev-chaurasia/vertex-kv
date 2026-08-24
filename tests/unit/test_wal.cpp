@@ -52,20 +52,56 @@ TEST_F(WALTest, AppendAndRecover) {
   EXPECT_EQ(entries[2].key, "key3");
 }
 
-TEST_F(WALTest, Rotate) {
+// rotate() starts a new segment but deliberately keeps the old one. Deleting
+// at rotation time discarded the WAL records of any write that had already
+// landed in the new MemTable while the flush was still running -- an
+// acknowledged write with no remaining record anywhere on disk.
+TEST_F(WALTest, RotateStartsNewSegmentWithoutDiscardingTheOldOne) {
   WAL wal(testDir);
 
   wal.appendPut("key1", "value1", 1);
-  wal.rotate();
+  uint64_t closed = wal.rotate();
   wal.appendPut("key2", "value2", 2);
 
-  // After rotation, only entries after rotation should be recovered
-  // (old segment is deleted)
   WAL wal2(testDir);
   auto entries = wal2.recover();
 
-  ASSERT_EQ(entries.size(), 1);
-  EXPECT_EQ(entries[0].key, "key2");
+  ASSERT_EQ(entries.size(), 2u) << "rotation must not drop the closed segment";
+  EXPECT_EQ(entries[0].key, "key1");
+  EXPECT_EQ(entries[1].key, "key2");
+  EXPECT_EQ(closed, 0u);
+}
+
+TEST_F(WALTest, SegmentsAreDroppedOnlyWhenExplicitlyDiscarded) {
+  WAL wal(testDir);
+
+  wal.appendPut("old", "value", 1);
+  uint64_t closed = wal.rotate();
+  wal.appendPut("new", "value", 2);
+
+  // Simulates the flush completing: the closed segment's data is now durable
+  // in an SSTable, so it may go.
+  wal.removeSegmentsUpTo(closed);
+
+  WAL wal2(testDir);
+  auto entries = wal2.recover();
+
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].key, "new");
+}
+
+TEST_F(WALTest, DiscardNeverRemovesTheActiveSegment) {
+  WAL wal(testDir);
+
+  wal.appendPut("live", "value", 1);
+
+  // An over-broad request must still leave the segment being written alone.
+  wal.removeSegmentsUpTo(9999);
+  wal.appendPut("also_live", "value", 2);
+
+  WAL wal2(testDir);
+  auto entries = wal2.recover();
+  EXPECT_EQ(entries.size(), 2u) << "the active segment was deleted underneath";
 }
 
 TEST_F(WALTest, SequenceNumber) {

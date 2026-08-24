@@ -254,6 +254,57 @@ TEST_F(StorageEngineTest, DataSurvivesReopen) {
   }
 }
 
+
+// A write that lands while a flush is in progress goes into the NEW MemTable,
+// but its WAL record was written to the segment the flush is about to retire.
+// Deleting that segment at rotation time -- rather than after the SSTable is
+// durable -- left such a write acknowledged with no record anywhere on disk.
+TEST_F(StorageEngineTest, WritesDuringAFlushSurviveReopen) {
+  setenv("VERTEX_MEMTABLE_SIZE_MB", "1", 1);
+
+  std::vector<std::string> keys;
+  {
+    StorageEngine engine(dataDir, walDir);
+
+    std::atomic<bool> stop{false};
+
+    // Keep writing while flushes are triggered underneath.
+    std::thread writer([&]() {
+      int i = 0;
+      while (!stop.load()) {
+        engine.put("concurrent_" + std::to_string(i), "value");
+        i++;
+        if (i > 400)
+          break;
+      }
+    });
+
+    for (int f = 0; f < 4; ++f) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      engine.flush();
+    }
+
+    stop.store(true);
+    writer.join();
+
+    for (int i = 0; i < 200; ++i) {
+      std::string key = "concurrent_" + std::to_string(i);
+      if (engine.get(key).has_value()) {
+        keys.push_back(key);
+      }
+    }
+    ASSERT_FALSE(keys.empty()) << "precondition: some writes landed";
+  }
+
+  // Everything the engine acknowledged must still be there after a reopen,
+  // which replays whatever WAL segments were not discarded.
+  StorageEngine reopened(dataDir, walDir);
+  for (const auto &key : keys) {
+    EXPECT_TRUE(reopened.get(key).has_value())
+        << "lost " << key << " across flush + reopen";
+  }
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

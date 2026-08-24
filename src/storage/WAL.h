@@ -77,8 +77,24 @@ public:
   // Recovery: replay all entries from current log
   std::vector<WALEntry> recover();
 
-  // Called after successful MemTable flush to SSTable
-  void rotate();
+  /**
+   * Start a new segment and return the id of the one just closed.
+   *
+   * This does NOT delete anything. The caller rotates at the moment it freezes
+   * the MemTable, so the closed segment holds exactly the writes in that frozen
+   * table, and then deletes it only once those writes are durable in an
+   * SSTable. Deleting at rotation time -- which is what this used to do --
+   * discarded the WAL records of any write that had landed in the *new* MemTable
+   * while the flush was still running.
+   */
+  uint64_t rotate();
+
+  /**
+   * Delete every segment with an id at or below `segmentId`.
+   *
+   * Only safe once the data in those segments is durable elsewhere.
+   */
+  void removeSegmentsUpTo(uint64_t segmentId);
 
   // Force everything written so far to stable media
   void sync();

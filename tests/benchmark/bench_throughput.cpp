@@ -30,11 +30,12 @@ BenchmarkResult runWriteBenchmark(StorageEngine &engine, int numOps,
 
   for (int t = 0; t < numThreads; ++t) {
     threads.emplace_back([&, t]() {
-      std::mt19937 rng(t);
-      std::uniform_int_distribution<int> dist(0, 1000000);
+      int perThread = numOps / numThreads;
 
-      for (int i = 0; i < numOps / numThreads; ++i) {
-        std::string key = "bench_key_" + std::to_string(dist(rng));
+      for (int i = 0; i < perThread; ++i) {
+        // Deterministic, distinct keys: the dataset written is exactly the
+        // dataset the read benchmark then looks up.
+        std::string key = "bench_key_" + std::to_string(t * perThread + i);
         std::string value = std::string(100, 'x'); // 100 byte value
 
         auto opStart = std::chrono::high_resolution_clock::now();
@@ -87,7 +88,11 @@ BenchmarkResult runReadBenchmark(StorageEngine &engine, int numOps,
   for (int t = 0; t < numThreads; ++t) {
     threads.emplace_back([&, t]() {
       std::mt19937 rng(t);
-      std::uniform_int_distribution<int> dist(0, 1000000);
+      // Draw only from keys that exist. The original drew from a space ten
+      // times larger than the dataset, so ~90% of "reads" were bloom-filter
+      // rejections of keys that had never been written -- which is what made
+      // the published read throughput look the way it did.
+      std::uniform_int_distribution<int> dist(0, numOps - 1);
 
       for (int i = 0; i < numOps / numThreads; ++i) {
         std::string key = "bench_key_" + std::to_string(dist(rng));
@@ -135,6 +140,7 @@ int main(int argc, char *argv[]) {
   int numOps = 100000;
   int numThreads = 4;
   int duration = 30;
+  std::string syncMode = "group";
 
   // Parse command line args
   for (int i = 1; i < argc; ++i) {
@@ -145,6 +151,8 @@ int main(int argc, char *argv[]) {
       numThreads = std::stoi(argv[++i]);
     } else if (arg == "--duration" && i + 1 < argc) {
       duration = std::stoi(argv[++i]);
+    } else if (arg == "--sync" && i + 1 < argc) {
+      syncMode = argv[++i];
     }
   }
 
@@ -159,11 +167,16 @@ int main(int argc, char *argv[]) {
 
   setenv("VERTEX_MEMTABLE_SIZE_MB", "64", 1);
   setenv("VERTEX_COMPACTION_ENABLED", "true", 1);
+  setenv("VERTEX_WAL_SYNC", syncMode.c_str(), 1);
 
   std::cout << "=== VertexKV Throughput Benchmark ===" << std::endl;
   std::cout << "Operations: " << numOps << std::endl;
   std::cout << "Threads:    " << numThreads << std::endl;
-  std::cout << std::endl;
+  std::cout << "WAL sync:   " << syncMode;
+  if (syncMode == "none") {
+    std::cout << "  (NOT durable: page cache only)";
+  }
+  std::cout << std::endl << std::endl;
 
   StorageEngine engine(dataDir, walDir);
 

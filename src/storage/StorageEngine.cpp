@@ -48,17 +48,21 @@ StorageEngine::~StorageEngine() {
 
 void StorageEngine::put(const std::string &key, const std::string &value) {
   {
-    std::unique_lock<std::shared_mutex> lock(mutex_);
+    // Shared, not exclusive. Writers do not exclude each other -- the WAL and
+    // the MemTable each have their own lock -- and holding this exclusively
+    // meant only one writer could ever be inside the WAL, so group commit had
+    // nothing to batch. The lock is here solely to exclude the flush swap, so
+    // no write can be in flight across a MemTable freeze and WAL rotation.
+    std::shared_lock<std::shared_mutex> lock(mutex_);
 
-    // Allocate the sequence number under the lock. Allocating it outside let
-    // two writers enter the WAL in the opposite order from their sequence
-    // numbers, so replay could install the older value last.
     uint64_t seqNum = ++sequenceNumber_;
 
-    // Write to WAL first (durability)
+    // WAL first: this returns only once the record is durable, so a value
+    // never becomes visible before it is recoverable.
     wal_->appendPut(key, value, seqNum);
 
-    // Then to MemTable
+    // MemTable entries carry their sequence number and reject older writes,
+    // so WAL file order need not match sequence order.
     memtable_->put(key, value, seqNum);
   }
 
@@ -118,7 +122,7 @@ std::optional<std::string> StorageEngine::get(const std::string &key) {
 
 void StorageEngine::remove(const std::string &key) {
   {
-    std::unique_lock<std::shared_mutex> lock(mutex_);
+    std::shared_lock<std::shared_mutex> lock(mutex_);
 
     uint64_t seqNum = ++sequenceNumber_;
 
@@ -207,11 +211,16 @@ void StorageEngine::flush() {
       return; // Nothing to flush
     }
 
-    // Swap active MemTable with a new one
+    // Swap active MemTable with a new one, and start a new WAL segment in the
+    // same exclusive section. Because no writer can hold the shared lock right
+    // now, the segment being closed contains exactly the writes in the frozen
+    // table -- nothing more, nothing less.
     memtable_->freeze();
     immutableMemtable_ = std::move(memtable_);
     memtable_ =
         std::make_shared<MemTable>(Config::instance().memtableSizeBytes());
+
+    pendingWalSegment_ = wal_->rotate();
   }
 
   flushMemTable();
@@ -265,9 +274,9 @@ void StorageEngine::flushMemTable() {
   auto reader = std::make_shared<SSTableReader>(sstPath);
   compaction_->addSSTable(reader, 0);
 
-  // Only now is it safe to drop the WAL segment: the same writes live in a
-  // durably installed, registered SSTable.
-  wal_->rotate();
+  // Only now is it safe to drop the closed segments: those exact writes live
+  // in a durably installed, registered SSTable.
+  wal_->removeSegmentsUpTo(pendingWalSegment_);
 
   // Clear immutable table
   {

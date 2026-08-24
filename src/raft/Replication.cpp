@@ -1,4 +1,5 @@
 #include "raft/Replication.h"
+#include <future>
 #include "util/Logger.h"
 #include <algorithm>
 
@@ -26,6 +27,18 @@ void Replication::initializeLeaderState(uint64_t lastLogIndex) {
 uint64_t Replication::replicateToAll(const RaftLog &log, uint64_t currentTerm,
                                      uint64_t leaderCommit,
                                      const SendEntriesCallback &send) {
+  // Replicate to every peer in parallel. Serially, a single unresponsive
+  // follower delayed replication to all the others by a full RPC timeout each
+  // round, which directly bounds write latency for the whole cluster.
+  struct PeerResult {
+    uint32_t peerId;
+    bool success;
+    uint64_t matchIdx;
+  };
+
+  std::vector<std::future<PeerResult>> pending;
+  pending.reserve(peerIds_.size());
+
   for (uint32_t peerId : peerIds_) {
     uint64_t nextIdx;
     {
@@ -35,20 +48,27 @@ uint64_t Replication::replicateToAll(const RaftLog &log, uint64_t currentTerm,
 
     uint64_t prevLogIndex = nextIdx - 1;
     uint64_t prevLogTerm = log.getTerm(prevLogIndex);
-
-    // Get entries to send
     auto entries = log.getEntriesFrom(nextIdx);
 
-    uint64_t matchIdx = 0;
-    // The RPC runs without the lock held; it can block for a full timeout.
-    bool success = send(peerId, currentTerm, prevLogIndex, prevLogTerm, entries,
-                        leaderCommit, matchIdx);
+    pending.push_back(std::async(
+        std::launch::async,
+        [&send, peerId, currentTerm, prevLogIndex, prevLogTerm, entries,
+         leaderCommit]() {
+          uint64_t matchIdx = 0;
+          bool success = send(peerId, currentTerm, prevLogIndex, prevLogTerm,
+                              entries, leaderCommit, matchIdx);
+          return PeerResult{peerId, success, matchIdx};
+        }));
+  }
+
+  for (auto &future : pending) {
+    PeerResult r = future.get();
 
     std::lock_guard<std::mutex> lock(mutex_);
-    if (success) {
-      handleSuccessLocked(peerId, matchIdx);
+    if (r.success) {
+      handleSuccessLocked(r.peerId, r.matchIdx);
     } else {
-      handleFailureLocked(peerId);
+      handleFailureLocked(r.peerId);
     }
   }
 

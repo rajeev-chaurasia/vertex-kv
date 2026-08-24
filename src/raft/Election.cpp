@@ -1,4 +1,6 @@
 #include "raft/Election.h"
+#include <future>
+#include <vector>
 #include "util/Logger.h"
 
 namespace vertex {
@@ -47,16 +49,31 @@ bool Election::startElection(uint64_t newTerm, uint64_t lastLogIndex,
 
   LOG_INFO << "Starting election for term " << newTerm;
 
-  // Request votes from all peers
-  for (uint32_t peerId : peerIds_) {
-    bool granted = requestVote(peerId, newTerm, lastLogIndex, lastLogTerm);
-    recordVote(granted);
+  // Fan the vote requests out in parallel. Issuing them serially meant one
+  // unreachable peer burned a full RPC timeout before the next was even tried,
+  // which can exceed the election timeout itself and livelock the cluster into
+  // repeated failed elections.
+  std::vector<std::future<bool>> pending;
+  pending.reserve(peerIds_.size());
 
-    if (hasWonElection()) {
-      LOG_INFO << "Won election for term " << newTerm << " with "
-               << votesReceived_.load() << " votes";
-      return true;
+  for (uint32_t peerId : peerIds_) {
+    pending.push_back(std::async(std::launch::async, [&, peerId]() {
+      return requestVote(peerId, newTerm, lastLogIndex, lastLogTerm);
+    }));
+  }
+
+  for (auto &future : pending) {
+    // Every future must be collected before returning: they capture locals by
+    // reference, so abandoning one would leave it reading a dead frame.
+    if (future.get()) {
+      recordVote(true);
     }
+  }
+
+  if (hasWonElection()) {
+    LOG_INFO << "Won election for term " << newTerm << " with "
+             << votesReceived_.load() << " votes";
+    return true;
   }
 
   bool won = hasWonElection();

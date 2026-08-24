@@ -10,11 +10,11 @@ RaftClient::~RaftClient() {}
 void RaftClient::addPeer(uint32_t peerId, const std::string &address) {
   std::lock_guard<std::mutex> lock(mutex_);
 
-  PeerConnection conn;
-  conn.address = address;
-  conn.channel =
+  auto conn = std::make_shared<PeerConnection>();
+  conn->address = address;
+  conn->channel =
       grpc::CreateChannel(address, grpc::InsecureChannelCredentials());
-  conn.stub = ::vertex::raft::RaftService::NewStub(conn.channel);
+  conn->stub = ::vertex::raft::RaftService::NewStub(conn->channel);
 
   peers_[peerId] = std::move(conn);
 
@@ -26,12 +26,16 @@ void RaftClient::removePeer(uint32_t peerId) {
   peers_.erase(peerId);
 }
 
-RaftClient::PeerConnection *RaftClient::getConnection(uint32_t peerId) {
+std::shared_ptr<RaftClient::PeerConnection>
+RaftClient::getConnection(uint32_t peerId) const {
+  std::lock_guard<std::mutex> lock(mutex_);
   auto it = peers_.find(peerId);
   if (it == peers_.end()) {
     return nullptr;
   }
-  return &it->second;
+  // The caller keeps this alive for the duration of the RPC even if the peer
+  // is removed from the map meanwhile.
+  return it->second;
 }
 
 std::vector<uint32_t> RaftClient::getPeerIds() const {
@@ -48,11 +52,7 @@ bool RaftClient::requestVote(uint32_t peerId, uint64_t term,
                              uint32_t candidateId, uint64_t lastLogIndex,
                              uint64_t lastLogTerm, uint64_t &responseTerm,
                              bool &voteGranted) {
-  PeerConnection *conn = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    conn = getConnection(peerId);
-  }
+  auto conn = getConnection(peerId);
 
   if (!conn || !conn->stub) {
     LOG_DEBUG << "No connection to peer " << peerId;
@@ -96,11 +96,7 @@ bool RaftClient::appendEntries(uint32_t peerId, uint64_t term,
                                const std::vector<RaftLogEntry> &entries,
                                uint64_t leaderCommit, uint64_t &responseTerm,
                                bool &success, uint64_t &matchIndex) {
-  PeerConnection *conn = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    conn = getConnection(peerId);
-  }
+  auto conn = getConnection(peerId);
 
   if (!conn || !conn->stub) {
     LOG_DEBUG << "No connection to peer " << peerId;

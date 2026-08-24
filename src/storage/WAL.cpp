@@ -174,6 +174,24 @@ void WAL::syncUpTo(std::unique_lock<std::mutex> &lock, uint64_t target) {
     return;
   }
 
+  if (syncMode_ == WALSyncMode::ALWAYS) {
+    // Sync without releasing the lock, so writers cannot coalesce. This is the
+    // deliberately unbatched baseline -- it exists to show what durability
+    // costs per write, which is only meaningful if it really is one sync per
+    // append.
+    if (syncedSeq_ >= target) {
+      return;
+    }
+    uint64_t batchTarget = writeSeq_;
+    if (!durableSync(fd_)) {
+      LOG_ERROR << "WAL sync failed; acknowledged writes are NOT durable";
+      throw std::runtime_error("WAL sync failed");
+    }
+    syncCount_.fetch_add(1, std::memory_order_relaxed);
+    syncedSeq_ = std::max(syncedSeq_, batchTarget);
+    return;
+  }
+
   while (syncedSeq_ < target) {
     if (syncInProgress_) {
       // Another writer is syncing. Its sync covers every byte written before
@@ -310,14 +328,13 @@ std::vector<WALEntry> WAL::recover() {
   return entries;
 }
 
-void WAL::rotate() {
+uint64_t WAL::rotate() {
   std::unique_lock<std::mutex> lock(mutex_);
 
-  std::string oldPath = currentSegmentPath();
+  uint64_t closedSegment = segmentId_;
 
-  // Everything in the outgoing segment must be durable before we drop it --
-  // the caller only rotates once the data is safely in an SSTable, but the
-  // segment itself may still hold records not covered by that flush.
+  // Everything written to the outgoing segment must be durable before we stop
+  // writing to it.
   syncUpTo(lock, writeSeq_);
 
   closeSegment();
@@ -325,17 +342,44 @@ void WAL::rotate() {
   segmentId_++;
   openNewSegment();
 
-  // Remove old segment after new one is opened
-  std::error_code ec;
-  fs::remove(oldPath, ec);
-  if (ec) {
-    LOG_WARN << "Failed to remove old WAL segment: " << ec.message();
-  } else {
-    // The unlink is itself a directory mutation.
-    syncDirectory(directory_);
+  LOG_DEBUG << "WAL rotated to segment " << segmentId_;
+  return closedSegment;
+}
+
+void WAL::removeSegmentsUpTo(uint64_t segmentId) {
+  std::lock_guard<std::mutex> lock(mutex_);
+
+  bool removedAny = false;
+
+  for (const auto &path : listSegments()) {
+    std::string filename = fs::path(path).filename().string();
+    uint64_t id = 0;
+    try {
+      id = std::stoull(filename.substr(0, filename.find('.')));
+    } catch (const std::exception &) {
+      continue;
+    }
+
+    // Never remove the segment currently being written.
+    if (id > segmentId || id == segmentId_) {
+      continue;
+    }
+
+    std::error_code ec;
+    fs::remove(path, ec);
+    if (ec) {
+      LOG_WARN << "Failed to remove WAL segment " << path << ": "
+               << ec.message();
+    } else {
+      removedAny = true;
+      LOG_DEBUG << "Removed obsolete WAL segment " << path;
+    }
   }
 
-  LOG_DEBUG << "WAL rotated to segment " << segmentId_;
+  if (removedAny) {
+    // The unlinks are directory mutations.
+    syncDirectory(directory_);
+  }
 }
 
 void WAL::sync() {

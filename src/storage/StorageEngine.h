@@ -72,6 +72,10 @@ private:
 
   // Sequence number for MVCC ordering
   std::atomic<uint64_t> sequenceNumber_{0};
+
+  // WAL segment closed by the in-progress flush, deletable once its data is
+  // durable in an SSTable. Guarded by flushMutex_.
+  uint64_t pendingWalSegment_ = 0;
 };
 
 } // namespace vertex

@@ -53,11 +53,18 @@ private:
     std::unique_ptr<::vertex::raft::RaftService::Stub> stub;
   };
 
-  // Get or create connection to peer
-  PeerConnection *getConnection(uint32_t peerId);
+  /**
+   * Look up a peer's connection.
+   *
+   * Returns a shared_ptr, not a raw pointer into the map. The RPC itself runs
+   * without the lock held -- it can block for a full timeout -- so a raw
+   * pointer into a map that removePeer() or addPeer() may rehash or erase was
+   * a use-after-free waiting to happen.
+   */
+  std::shared_ptr<PeerConnection> getConnection(uint32_t peerId) const;
 
   mutable std::mutex mutex_;
-  std::unordered_map<uint32_t, PeerConnection> peers_;
+  std::unordered_map<uint32_t, std::shared_ptr<PeerConnection>> peers_;
 
   // RPC timeout
   std::chrono::milliseconds rpcTimeout_{500};
