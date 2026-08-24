@@ -179,10 +179,12 @@ void SSTableWriter::writeFooter() {
   footer.minSequence = minSeq_;
   footer.maxSequence = maxSeq_;
 
+  footer.bloomNumHashes = static_cast<uint32_t>(bloom_->numHashes());
+
   // Write footer as raw bytes
   // Format: [indexOffset:8][indexSize:8][bloomOffset:8][bloomSize:8]
   //         [numEntries:4][numBlocks:4][minSeq:8][maxSeq:8][magic:4][numHashes:4]
-  char footerBytes[60];
+  char footerBytes[kSSTableFooterSize];
   size_t pos = 0;
 
   auto write64 = [&](uint64_t val) {
@@ -206,9 +208,14 @@ void SSTableWriter::writeFooter() {
   write64(footer.minSequence);
   write64(footer.maxSequence);
   write32(footer.magic);
-  write32(static_cast<uint32_t>(bloom_->numHashes()));
+  write32(footer.bloomNumHashes);
 
-  file_.write(footerBytes, 60);
+  // Guards the writer against ever silently overflowing this buffer again.
+  if (pos != kSSTableFooterSize) {
+    throw std::runtime_error("SSTable footer size mismatch");
+  }
+
+  file_.write(footerBytes, kSSTableFooterSize);
 }
 
 void SSTableWriter::finish() {

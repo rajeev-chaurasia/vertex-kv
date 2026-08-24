@@ -36,7 +36,20 @@ struct SSTableFooter {
   uint64_t minSequence;        // Minimum sequence number
   uint64_t maxSequence;        // Maximum sequence number
   uint32_t magic = 0x56455254; // "VERT" in hex, for validation
+  uint32_t bloomNumHashes = 0; // Hash rounds used by the bloom filter
 };
+
+/**
+ * Serialized footer size, in bytes:
+ *   indexOffset(8) + indexSize(8) + bloomOffset(8) + bloomSize(8)
+ * + numEntries(4) + numBlocks(4) + minSeq(8) + maxSeq(8)
+ * + magic(4) + bloomNumHashes(4)
+ *
+ * Writer and reader MUST agree on this. They previously both used a hardcoded
+ * 60 while serializing 64 bytes, which overflowed the stack buffer on both
+ * sides and truncated bloomNumHashes out of the file entirely.
+ */
+static constexpr size_t kSSTableFooterSize = 64;
 
 /**
  * Single key-value entry in an SSTable

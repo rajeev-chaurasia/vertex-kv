@@ -33,12 +33,12 @@ SSTableReader::~SSTableReader() {
 }
 
 bool SSTableReader::loadFooter() {
-  // Seek to footer (last 60 bytes)
-  file_.seekg(-60, std::ios::end);
+  // Seek to footer (last kSSTableFooterSize bytes)
+  file_.seekg(-static_cast<std::streamoff>(kSSTableFooterSize), std::ios::end);
 
-  char footerBytes[60];
-  file_.read(footerBytes, 60);
-  if (file_.gcount() != 60)
+  char footerBytes[kSSTableFooterSize];
+  file_.read(footerBytes, kSSTableFooterSize);
+  if (static_cast<size_t>(file_.gcount()) != kSSTableFooterSize)
     return false;
 
   size_t pos = 0;
@@ -68,8 +68,7 @@ bool SSTableReader::loadFooter() {
   footer_.minSequence = read64();
   footer_.maxSequence = read64();
   footer_.magic = read32();
-
-  uint32_t bloomNumHashes = read32();
+  footer_.bloomNumHashes = read32();
 
   // Validate magic number
   if (footer_.magic != 0x56455254) {
@@ -142,17 +141,15 @@ bool SSTableReader::loadBloomFilter() {
     return false;
   }
 
-  // Read numHashes from footer (stored at end)
-  file_.seekg(-4, std::ios::end);
-  char numHashesBytes[4];
-  file_.read(numHashesBytes, 4);
-
-  uint32_t numHashes = 0;
-  for (int i = 0; i < 4; ++i) {
-    numHashes = (numHashes << 8) | static_cast<uint8_t>(numHashesBytes[i]);
+  // numHashes comes from the footer we already parsed. It used to be re-read
+  // from the last 4 bytes of the file, which are the magic number -- yielding a
+  // bloom filter that claimed 0x56455254 hash rounds.
+  if (footer_.bloomNumHashes == 0) {
+    LOG_ERROR << "SSTable bloom filter reports zero hash rounds: " << path_;
+    return false;
   }
 
-  bloom_ = std::make_unique<BloomFilter>(bloomData, numHashes);
+  bloom_ = std::make_unique<BloomFilter>(bloomData, footer_.bloomNumHashes);
   return true;
 }
 

@@ -69,6 +69,7 @@ set(CORE_SOURCES
     src/config/Config.cpp
     src/util/Logger.cpp
     src/util/Crc32.cpp
+    src/util/Durability.cpp
     src/util/ThreadPool.cpp
     src/storage/BloomFilter.cpp
     src/storage/MemTable.cpp
