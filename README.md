@@ -7,9 +7,11 @@ A high-performance distributed Key-Value store built in C++ with LSM-Tree intern
 ## Features
 
 - **LSM-Tree Storage Engine**: MemTable → WAL → SSTable architecture optimized for write-heavy workloads
+- **Crash-safe durability**: acknowledged writes are on stable media before the write returns, with group commit so concurrent writers share the cost of a sync
 - **Bloom Filters**: Probabilistic membership testing to reduce unnecessary disk reads
 - **Leveled Compaction**: Background merging with tombstone cleanup and duplicate removal
-- **Raft Consensus**: Fault-tolerant leader election and log replication across cluster nodes
+- **Raft Consensus**: Fault-tolerant leader election and log replication, with term, vote and log entries persisted before they are acted on
+- **Linearizable reads and writes**: a write returns only once its entry is committed and applied; reads are served only by a leader that has confirmed its quorum
 - **gRPC API**: Client-facing KV operations with streaming range scans
 - **Web Dashboard**: Real-time visualization of cluster status, Raft elections, and performance metrics
 
@@ -51,7 +53,7 @@ The dashboard features interactive scenarios to validate system behavior:
 |----------|-------------|
 | **📝 Basic CRUD** | Verifies fundamental operations: PUT a value, GET it back, then DELETE it. |
 | **⚡ Batch Write** | Tests throughput by dispatching 100 parallel write requests to the cluster. |
-| **🔄 Consistency** | "Read-your-writes" verification. Writes a value and immediately reads it back to ensure linearizability. |
+| **🔄 Consistency** | "Read-your-writes" verification. Writes a value and immediately reads it back. The write returns only after its Raft entry is committed and applied, and the read is served by a leader that has re-confirmed its quorum. |
 | **🎲 Random Load** | Simulates realistic traffic with a mixed workload (60% writes, 40% reads) to test stability. |
 | **💥 Leader Failover** | Chaos engineering test. Forcefully stops the current leader node to demonstrate Raft fault tolerance. Watch as surviving nodes detect failure, hold an election, and pick a new leader. |
 
@@ -101,6 +103,9 @@ All configuration is done via environment variables:
 | `VERTEX_LISTEN_ADDR` | `0.0.0.0:7070` | gRPC server address |
 | `VERTEX_PEERS` | `` | Comma-separated peer addresses |
 | `VERTEX_HEARTBEAT_MS` | `50` | Leader heartbeat interval |
+| `VERTEX_WAL_SYNC` | `group` | Durability policy: `group`, `always`, or `none` |
+| `VERTEX_COMMIT_TIMEOUT_MS` | `5000` | How long a write waits to be committed and applied |
+| `VERTEX_ALLOW_STALE_READS` | `false` | Serve reads without confirming leadership |
 | `VERTEX_LOG_LEVEL` | `INFO` | Logging verbosity |
 
 ## Testing Strategy
@@ -121,9 +126,14 @@ Run in terminal -> `cd build && ctest`
 |-----------|-----------|-------------------|
 | **Bloom Filter** | `test_bloom_filter` | False positive rate, serialization, existence checks. |
 | **MemTable** | `test_memtable` | Put/Get, tombstones for deletes, sorting order. |
-| **WAL** | `test_wal` | Log writing, crash recovery, checksum validation. |
-| **Raft Log** | `test_raft_log` | Appending entries, truncation, conflict resolution. |
-| **Storage** | `test_storage_engine` | Integration of MemTable+WAL+SSTables. |
+| **WAL** | `test_wal` | Durability across a process crash, group-commit batching, sync modes, segment rotation, checksum validation. |
+| **SSTable** | `test_sstable` | Concurrent point lookups and scans, reads surviving file unlink, rejection of truncated files. |
+| **Compaction** | `test_compaction` | Level-0 recency ordering, flush racing a compaction, tombstone collection. |
+| **Raft Log** | `test_raft_log` | Appending, truncation, conflict resolution, durable persistence, torn and corrupt tails. |
+| **Raft State** | `test_raft_state` | Term and vote surviving a crash; no double-voting in a term. |
+| **Raft Cluster** | `test_raft_cluster` | In-process 3-node cluster: election, commit acknowledgement, failover, partitioned leader behaviour. |
+| **Command** | `test_command` | Encode/decode round-trips, delimiters in keys, malformed input. |
+| **Storage** | `test_storage_engine` | Integration of MemTable+WAL+SSTables, concurrent traffic, durability across flush. |
 
 ## API Reference
 
@@ -138,11 +148,120 @@ service KVService {
 }
 ```
 
+## Durability & Consistency
+
+What the system guarantees, and what it costs.
+
+### Durability
+
+A write is acknowledged only after its WAL record is on stable media. "Stable
+media" is meant literally: on macOS `fsync()` returns once the data reaches the
+drive, which may still hold it in a volatile write cache, so `F_FULLFSYNC` is
+used there. Linux uses `fdatasync()`.
+
+Syncing is expensive and a single sync covers every byte written so far, so
+concurrent writers **group commit**: the first writer to find no sync in flight
+performs one on behalf of every record already written, and the others wait
+until the synced watermark passes their own. Nobody returns early — the batching
+reduces the number of syncs, never the guarantee.
+
+SSTables are built under a temporary name and installed with fsync + rename, and
+a WAL segment is deleted only after the SSTable containing its writes is durably
+installed. The Raft log and hard state (`currentTerm`, `votedFor`) are likewise
+persisted before the node acts on them, since Raft's election-safety argument
+assumes a vote survives a crash.
+
+`VERTEX_WAL_SYNC=none` disables syncing entirely. It exists for benchmarking and
+is **not durable** — data reaches the page cache only, so it survives a process
+crash but not a machine crash.
+
+### Consistency
+
+Writes are linearizable. A write is proposed to Raft and returns only once that
+entry has been committed and applied to the state machine — and the wait
+verifies the entry still carries the proposed term, because a later leader can
+reuse the same index for a different entry. The Raft apply loop is the only
+writer to the storage engine, so leader and followers follow the identical path.
+
+Reads are linearizable by default. A partitioned leader does not immediately
+know it has been deposed, so it confirms it still holds a quorum (ReadIndex)
+before serving. Set `VERTEX_ALLOW_STALE_READS=true` to skip that check and read
+local state directly, which is faster and not linearizable.
+
+### Testing durability honestly
+
+Losing an acknowledged write requires a *machine* crash: a process crash leaves
+the OS page cache intact, so data that only reached the page cache still comes
+back. That is exactly why a missing `fsync` can go unnoticed — it looks durable
+under every test you can write without cutting power.
+
+The suite therefore checks two things it genuinely can: that records leave the
+user-space buffer before the acknowledgement (via a `fork` + `_exit` child that
+skips every destructor and buffer flush), and that a real sync call is issued
+before the acknowledgement, with concurrent writers batching. True power-loss
+testing needs filesystem fault injection, which these tests do not attempt and
+do not claim.
+
 ## Performance
 
-Benchmarks on a 4-core environment:
+Measured on this machine (Apple Silicon, 4-core, local SSD) with
+`bench_throughput`, 100-byte values.
 
-| Operation | Throughput | Avg Latency | P99 Latency |
-|-----------|------------|-------------|-------------|
-| **Write** | **206,825 ops/s** | 19.05 μs | 156.58 μs |
-| **Read** | **715,877 ops/s** | 5.46 μs | 55.29 μs |
+Durability dominates write throughput, so the sync mode is stated with every
+number. `none` is included only to show what the sync actually costs.
+
+### Writes
+
+| Sync mode | Writers | Throughput | Durable? |
+|-----------|---------|------------|----------|
+| `none` | 4 | 143,853 ops/s | **No** — page cache only |
+| `none` | 16 | 130,202 ops/s | **No** — page cache only |
+| `always` | 4 | 274 ops/s | Yes, one sync per write |
+| `group` | 1 | 262 ops/s | Yes |
+| `group` | 4 | 530 ops/s | Yes |
+| `group` | 16 | 2,128 ops/s | Yes |
+| `group` | 32 | 4,021 ops/s | Yes |
+
+Roughly 260 syncs/s is this drive's `F_FULLFSYNC` rate, and it is the ceiling for
+a single writer. `always` stays flat there no matter how many writers there are.
+`group` scales past it because the syncs are shared: the number of syncs stays
+roughly constant while the number of writes rises, so 32 writers get ~15x the
+throughput of one.
+
+### Reads
+
+| Writers | Throughput |
+|---------|------------|
+| 4 | ~350,000 ops/s |
+| 16 | ~386,000 ops/s |
+
+Reads are unaffected by sync mode. These figures are for a dataset that fits in
+the MemTable; reads served from SSTables pay a `pread` and a block CRC check.
+
+> **On the previously published figures.** This README used to claim 206,825
+> writes/s and 715,877 reads/s. The write number was measured with no `fsync`
+> anywhere in the codebase, so it describes `none` mode above. The read number
+> drew keys from a space ten times larger than the dataset, so roughly 90% of
+> those "reads" were bloom-filter rejections of keys that had never been
+> written. Both have been corrected rather than quietly dropped.
+
+## Correctness
+
+Every fix in this codebase ships with a test that fails against the previous
+behaviour, so the regressions are demonstrable rather than asserted. The suite
+runs clean under both ThreadSanitizer and AddressSanitizer/UBSan:
+
+```bash
+cmake -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DVERTEX_SANITIZE=thread && cmake --build build-tsan --parallel && ctest --test-dir build-tsan --output-on-failure
+```
+
+Notable properties under test:
+
+- an acknowledged write survives a process crash, and a real sync precedes the ack
+- concurrent readers of one SSTable never observe each other's blocks
+- level 0 returns the newest version of a key, across restarts
+- a flush landing mid-compaction is not discarded
+- a tombstone is not dropped while an older version survives at a deeper level
+- a granted vote survives a crash, so a node cannot vote twice in one term
+- a partitioned leader does not acknowledge writes it cannot commit
+- a torn or corrupt Raft log tail loads its valid prefix instead of crashing
