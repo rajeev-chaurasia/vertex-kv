@@ -48,13 +48,7 @@ void RaftNode::stop() {
   if (electionThread_.joinable())
     electionThread_.join();
 
-  {
-    std::lock_guard<std::mutex> hb(heartbeatMutex_);
-    if (heartbeatThread_.joinable() &&
-        heartbeatThread_.get_id() != std::this_thread::get_id()) {
-      heartbeatThread_.join();
-    }
-  }
+  joinPeerThreads();
 
   if (applyThread_.joinable())
     applyThread_.join();
@@ -72,10 +66,10 @@ void RaftNode::becomeFollower(uint64_t term) {
   state_ = RaftState::FOLLOWER;
   election_->resetTimer();
 
-  // Do NOT join the heartbeat thread here. This function is reached from
-  // sendCallback, which runs ON that thread -- joining it was a self-join
+  // Do NOT join the peer threads here. This function is reached from
+  // sendCallback, which runs ON one of them -- joining was a self-join
   // (resource_deadlock_would_occur), and it was done while holding mutex_.
-  // Clearing state_ is enough: heartbeatLoop tests it each iteration and
+  // Clearing state_ is enough: each peer loop tests it every iteration and
   // returns. The join happens in becomeLeader() or stop().
 
   LOG_INFO << "Node " << nodeId_ << " became follower for term "
@@ -114,14 +108,18 @@ void RaftNode::becomeLeader() {
   LOG_INFO << "Node " << nodeId_ << " became LEADER for term "
            << currentTerm_.load();
 
-  // Start the heartbeat thread. Assigning over a still-joinable std::thread
-  // calls std::terminate, so any previous one must be reaped first. This runs
-  // on the election thread, never on the heartbeat thread, so the join is safe.
-  std::lock_guard<std::mutex> hb(heartbeatMutex_);
-  if (heartbeatThread_.joinable()) {
-    heartbeatThread_.join();
+  // Reap any threads left over from a previous leadership before starting new
+  // ones -- assigning over a still-joinable std::thread calls std::terminate.
+  // This runs on the election thread, never on a peer thread, so it is safe.
+  joinPeerThreads();
+
+  uint64_t term = currentTerm_.load();
+
+  std::lock_guard<std::mutex> lock(peerThreadMutex_);
+  peerThreads_.reserve(peerIds_.size());
+  for (uint32_t peerId : peerIds_) {
+    peerThreads_.emplace_back(&RaftNode::peerLoop, this, peerId, term);
   }
-  heartbeatThread_ = std::thread(&RaftNode::heartbeatLoop, this);
 }
 
 void RaftNode::electionLoop() {
@@ -177,69 +175,76 @@ void RaftNode::electionLoop() {
   }
 }
 
-void RaftNode::heartbeatLoop() {
+void RaftNode::peerLoop(uint32_t peerId, uint64_t term) {
   auto &config = Config::instance();
   auto heartbeatInterval = std::chrono::milliseconds(config.heartbeatMs());
 
-  while (running_ && state_ == RaftState::LEADER) {
+  auto sendCallback = [this, term](uint32_t p, uint64_t t, uint64_t prevIdx,
+                                   uint64_t prevTerm,
+                                   const std::vector<RaftLogEntry> &entries,
+                                   uint64_t leaderCommit,
+                                   uint64_t &matchIdx) -> bool {
+    if (!appendEntriesRPC_)
+      return false;
+
+    uint64_t responseTerm = 0;
+    bool success = false;
+
+    bool ok = appendEntriesRPC_(p, t, nodeId_, prevIdx, prevTerm, entries,
+                                leaderCommit, responseTerm, success, matchIdx);
+
+    if (ok && responseTerm > currentTerm_) {
+      becomeFollower(responseTerm);
+      return false;
+    }
+
+    return ok && success;
+  };
+
+  // Bound to the term this loop was started for, so a stale loop from a
+  // previous leadership cannot keep replicating.
+  while (running_ && state_ == RaftState::LEADER && currentTerm_ == term) {
     auto roundStart = std::chrono::steady_clock::now();
 
-    // Send heartbeats
-    uint64_t term = currentTerm_;
     uint64_t commit;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       commit = commitIndex_;
     }
 
-    auto sendCallback = [this, term](uint32_t peerId, uint64_t t,
-                                     uint64_t prevIdx, uint64_t prevTerm,
-                                     const std::vector<RaftLogEntry> &entries,
-                                     uint64_t leaderCommit,
-                                     uint64_t &matchIdx) -> bool {
-      if (!appendEntriesRPC_)
-        return false;
+    replication_->replicateToPeer(peerId, log_, term, commit, sendCallback);
 
-      uint64_t responseTerm = 0;
-      bool success = false;
-
-      bool ok =
-          appendEntriesRPC_(peerId, t, nodeId_, prevIdx, prevTerm, entries,
-                            leaderCommit, responseTerm, success, matchIdx);
-
-      if (ok && responseTerm > currentTerm_) {
-        becomeFollower(responseTerm);
-        return false;
-      }
-
-      return ok && success;
-    };
-
-    // If there are entries to replicate, send them
-    if (log_.lastIndex() > commit) {
-      uint64_t newCommit =
-          replication_->replicateToAll(log_, term, commit, sendCallback);
-
+    // Any peer's progress can be what carries an entry to a majority, so the
+    // commit index is recomputed after each response rather than once per
+    // round over all peers.
+    uint64_t newCommit = replication_->computeCommitIndex(log_, term);
+    {
       std::lock_guard<std::mutex> lock(mutex_);
       if (newCommit > commitIndex_) {
         commitIndex_ = newCommit;
         commitCond_.notify_all();
       }
-    } else {
-      // Just send heartbeats
-      replication_->sendHeartbeats(term, commit, log_, sendCallback);
     }
 
-    // Sleep only for the remainder of the interval. A round is gated on the
-    // slowest peer, so an unreachable follower costs a full RPC timeout; adding
-    // a further full interval on top pushed the effective heartbeat period past
-    // the followers' election timeout and triggered spurious elections whenever
-    // one node was down.
+    // Sleep only the remainder. This peer's cadence depends on this peer
+    // alone -- a different peer being slow or dead cannot stretch it.
     auto elapsed = std::chrono::steady_clock::now() - roundStart;
     if (elapsed < heartbeatInterval) {
       std::this_thread::sleep_for(heartbeatInterval - elapsed);
     }
   }
+}
+
+void RaftNode::joinPeerThreads() {
+  std::lock_guard<std::mutex> lock(peerThreadMutex_);
+  for (auto &t : peerThreads_) {
+    // Never join ourselves: this is reachable from becomeFollower, which a
+    // peer thread calls when it sees a higher term.
+    if (t.joinable() && t.get_id() != std::this_thread::get_id()) {
+      t.join();
+    }
+  }
+  peerThreads_.clear();
 }
 
 void RaftNode::applyLoop() {

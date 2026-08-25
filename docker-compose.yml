@@ -10,8 +10,8 @@ services:
       - VERTEX_WAL_DIR=/var/vertex/wal
       - VERTEX_LOG_LEVEL=INFO
       - VERTEX_MEMTABLE_SIZE_MB=32
-      - VERTEX_ELECTION_TIMEOUT_MIN_MS=150
-      - VERTEX_ELECTION_TIMEOUT_MAX_MS=500
+      - VERTEX_ELECTION_TIMEOUT_MIN_MS=500
+      - VERTEX_ELECTION_TIMEOUT_MAX_MS=1000
       - VERTEX_HEARTBEAT_MS=50
     volumes:
       - node1-data:/var/vertex/data

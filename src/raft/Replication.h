@@ -29,11 +29,18 @@ public:
   // Initialize leader state (called when becoming leader)
   void initializeLeaderState(uint64_t lastLogIndex);
 
-  // Replicate new entries to all followers
-  // Returns the highest index that has been replicated to a majority
-  uint64_t replicateToAll(const RaftLog &log, uint64_t currentTerm,
-                          uint64_t leaderCommit,
-                          const SendEntriesCallback &send);
+  /**
+   * Replicate to a single peer and update its nextIndex/matchIndex.
+   *
+   * The leader drives one of these per peer, independently, so a slow or dead
+   * follower cannot affect how often any other follower is contacted. Sending
+   * to every peer in one round and waiting for all of them meant a dead peer
+   * stretched the round to its RPC deadline, collapsing the heartbeat cadence
+   * seen by perfectly healthy followers.
+   */
+  bool replicateToPeer(uint32_t peerId, const RaftLog &log,
+                       uint64_t currentTerm, uint64_t leaderCommit,
+                       const SendEntriesCallback &send);
 
   // Handle successful replication response
   void handleSuccessLocked(uint32_t peerId, uint64_t matchIndex);
@@ -49,8 +56,6 @@ public:
   uint64_t getMatchIndex(uint32_t peerId) const;
 
   // Send heartbeats (empty AppendEntries)
-  void sendHeartbeats(uint64_t currentTerm, uint64_t leaderCommit,
-                      const RaftLog &log, const SendEntriesCallback &send);
 
 private:
   /**

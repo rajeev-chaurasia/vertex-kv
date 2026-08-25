@@ -134,8 +134,21 @@ private:
 
   // Main loop threads
   void electionLoop();
-  void heartbeatLoop();
+
+  /**
+   * Drives replication to one peer, for as long as we lead this term.
+   *
+   * One of these runs per peer. Previously a single heartbeat thread contacted
+   * every peer in one round and waited for all of them, so an unreachable peer
+   * stretched the round to its RPC deadline and the cadence seen by healthy
+   * followers collapsed with it.
+   */
+  void peerLoop(uint32_t peerId, uint64_t term);
+
   void applyLoop();
+
+  // Stop and reap the per-peer threads. Must not be called from one of them.
+  void joinPeerThreads();
 
   // Write currentTerm/votedFor to stable media. Caller must hold mutex_.
   void persistHardStateLocked();
@@ -167,13 +180,13 @@ private:
   AppendEntriesRPC appendEntriesRPC_;
   ApplyCallback applyCallback_;
 
-  // Thread management. heartbeatThread_ has its own mutex because joining it
-  // must never happen under mutex_, and never from the heartbeat thread itself.
+  // Thread management. The peer threads have their own mutex because joining
+  // them must never happen under mutex_, and never from a peer thread itself.
   std::atomic<bool> running_{false};
   std::thread electionThread_;
-  std::thread heartbeatThread_;
+  std::vector<std::thread> peerThreads_;
   std::thread applyThread_;
-  std::mutex heartbeatMutex_;
+  std::mutex peerThreadMutex_;
 
   // Synchronization
   mutable std::mutex mutex_;

@@ -24,55 +24,35 @@ void Replication::initializeLeaderState(uint64_t lastLogIndex) {
             << (lastLogIndex + 1);
 }
 
-uint64_t Replication::replicateToAll(const RaftLog &log, uint64_t currentTerm,
-                                     uint64_t leaderCommit,
-                                     const SendEntriesCallback &send) {
-  // Replicate to every peer in parallel. Serially, a single unresponsive
-  // follower delayed replication to all the others by a full RPC timeout each
-  // round, which directly bounds write latency for the whole cluster.
-  struct PeerResult {
-    uint32_t peerId;
-    bool success;
-    uint64_t matchIdx;
-  };
-
-  std::vector<std::future<PeerResult>> pending;
-  pending.reserve(peerIds_.size());
-
-  for (uint32_t peerId : peerIds_) {
-    uint64_t nextIdx;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      nextIdx = nextIndex_.count(peerId) ? nextIndex_[peerId] : 1;
-    }
-
-    uint64_t prevLogIndex = nextIdx - 1;
-    uint64_t prevLogTerm = log.getTerm(prevLogIndex);
-    auto entries = log.getEntriesFrom(nextIdx);
-
-    pending.push_back(std::async(
-        std::launch::async,
-        [&send, peerId, currentTerm, prevLogIndex, prevLogTerm, entries,
-         leaderCommit]() {
-          uint64_t matchIdx = 0;
-          bool success = send(peerId, currentTerm, prevLogIndex, prevLogTerm,
-                              entries, leaderCommit, matchIdx);
-          return PeerResult{peerId, success, matchIdx};
-        }));
-  }
-
-  for (auto &future : pending) {
-    PeerResult r = future.get();
-
+bool Replication::replicateToPeer(uint32_t peerId, const RaftLog &log,
+                                  uint64_t currentTerm, uint64_t leaderCommit,
+                                  const SendEntriesCallback &send) {
+  uint64_t nextIdx;
+  {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (r.success) {
-      handleSuccessLocked(r.peerId, r.matchIdx);
-    } else {
-      handleFailureLocked(r.peerId);
-    }
+    nextIdx = nextIndex_.count(peerId) ? nextIndex_[peerId] : 1;
   }
 
-  return computeCommitIndex(log, currentTerm);
+  uint64_t prevLogIndex = nextIdx - 1;
+  uint64_t prevLogTerm = log.getTerm(prevLogIndex);
+
+  // Entries beyond what this peer already has; empty is a plain heartbeat.
+  auto entries = log.getEntriesFrom(nextIdx);
+
+  uint64_t matchIdx = 0;
+  // The RPC runs without the lock held; it can block for a full timeout.
+  bool success =
+      send(peerId, currentTerm, prevLogIndex, prevLogTerm, entries,
+           leaderCommit, matchIdx);
+
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (success) {
+    handleSuccessLocked(peerId, matchIdx);
+  } else {
+    handleFailureLocked(peerId);
+  }
+
+  return success;
 }
 
 void Replication::handleSuccessLocked(uint32_t peerId, uint64_t matchIndex) {
@@ -139,36 +119,6 @@ uint64_t Replication::getMatchIndex(uint32_t peerId) const {
   std::lock_guard<std::mutex> lock(mutex_);
   auto it = matchIndex_.find(peerId);
   return (it != matchIndex_.end()) ? it->second : 0;
-}
-
-void Replication::sendHeartbeats(uint64_t currentTerm, uint64_t leaderCommit,
-                                 const RaftLog &log,
-                                 const SendEntriesCallback &send) {
-  for (uint32_t peerId : peerIds_) {
-    uint64_t nextIdx;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      nextIdx = nextIndex_.count(peerId) ? nextIndex_[peerId] : 1;
-    }
-
-    uint64_t prevLogIndex = nextIdx - 1;
-    uint64_t prevLogTerm = log.getTerm(prevLogIndex);
-
-    // Empty entries for heartbeat
-    std::vector<RaftLogEntry> emptyEntries;
-
-    uint64_t matchIdx = 0;
-    bool success = send(peerId, currentTerm, prevLogIndex, prevLogTerm,
-                        emptyEntries, leaderCommit, matchIdx);
-
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (success && matchIdx > matchIndex_[peerId]) {
-      handleSuccessLocked(peerId, matchIdx);
-    }
-    // Note: a failed heartbeat is NOT treated as a log mismatch. It used to
-    // call handleFailure(), walking nextIndex down to 1 for a peer that was
-    // merely offline, so every reconnect replayed the entire log.
-  }
 }
 
 } // namespace vertex

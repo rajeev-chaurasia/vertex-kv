@@ -41,8 +41,12 @@ Config::Config() {
   levelSizeMultiplier_ = getEnvInt("VERTEX_LEVEL_SIZE_MULTIPLIER", 10);
 
   // Raft timeouts
-  electionTimeoutMinMs_ = getEnvInt("VERTEX_ELECTION_TIMEOUT_MIN_MS", 150);
-  electionTimeoutMaxMs_ = getEnvInt("VERTEX_ELECTION_TIMEOUT_MAX_MS", 300);
+  // Raft wants the election timeout an order of magnitude above the heartbeat
+  // interval, so ordinary jitter never looks like a dead leader. The previous
+  // 150-300ms against a 50ms heartbeat was a 3-6x ratio, tight enough that a
+  // scheduling hiccup could unseat a healthy leader.
+  electionTimeoutMinMs_ = getEnvInt("VERTEX_ELECTION_TIMEOUT_MIN_MS", 500);
+  electionTimeoutMaxMs_ = getEnvInt("VERTEX_ELECTION_TIMEOUT_MAX_MS", 1000);
   heartbeatMs_ = getEnvInt("VERTEX_HEARTBEAT_MS", 50);
   rpcTimeoutMs_ = getEnvInt("VERTEX_RPC_TIMEOUT_MS", 100);
 

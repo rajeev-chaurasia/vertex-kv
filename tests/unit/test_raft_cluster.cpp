@@ -30,7 +30,19 @@ protected:
     std::vector<std::string> applied;
     std::mutex appliedMutex;
     std::atomic<bool> reachable{true};
+
+    // AppendEntries calls delivered TO this node. Used to measure the heartbeat
+    // cadence a follower actually observes.
+    std::atomic<int> appendsReceived{0};
   };
+
+  // How long an RPC to an unreachable peer blocks before failing.
+  //
+  // A real gRPC call to a node that is down does not fail instantly: the
+  // packets are dropped and the call blocks until its deadline. Returning
+  // false immediately -- which this harness used to do -- hides every cost of
+  // having a dead peer, which is exactly the thing under test here.
+  static constexpr auto kSimulatedRpcTimeout = std::chrono::milliseconds(100);
 
   void SetUp() override {
     testDir = "/tmp/vertex_cluster_test_" +
@@ -70,8 +82,10 @@ protected:
                                          uint64_t lastLogTerm,
                                          uint64_t &responseTerm,
                                          bool &voteGranted) {
-        if (!linkUp(id, peerId))
+        if (!linkUp(id, peerId)) {
+          std::this_thread::sleep_for(kSimulatedRpcTimeout);
           return false;
+        }
         nodes_[peerId]->raft->handleRequestVote(term, candidateId, lastLogIndex,
                                                 lastLogTerm, responseTerm,
                                                 voteGranted);
@@ -84,8 +98,11 @@ protected:
                      const std::vector<RaftLogEntry> &entries,
                      uint64_t leaderCommit, uint64_t &responseTerm,
                      bool &success, uint64_t &matchIndex) {
-            if (!linkUp(id, peerId))
+            if (!linkUp(id, peerId)) {
+              std::this_thread::sleep_for(kSimulatedRpcTimeout);
               return false;
+            }
+            nodes_[peerId]->appendsReceived.fetch_add(1);
             nodes_[peerId]->raft->handleAppendEntries(
                 term, leaderId, prevLogIndex, prevLogTerm, entries,
                 leaderCommit, responseTerm, success, matchIndex);
@@ -314,6 +331,92 @@ TEST_F(RaftClusterTest, RepeatedLeadershipChurnDoesNotCrash) {
   }
 
   EXPECT_NE(waitForLeader(10s), 0u) << "cluster did not stabilise";
+}
+
+
+// ---------------------------------------------------------------------------
+// Leader stability with a degraded peer
+// ---------------------------------------------------------------------------
+
+// Measures the mechanism directly rather than waiting for flakiness to show up.
+//
+// A leader's heartbeat round is issued to every peer in parallel but waits for
+// all of them, so one unreachable peer stretches the whole round to that peer's
+// RPC deadline. The healthy follower still gets its heartbeat promptly, but it
+// gets the NEXT one a deadline later -- its observed cadence collapses even
+// though nothing is wrong with it.
+TEST_F(RaftClusterTest, HeartbeatCadenceIsIndependentOfAnUnreachablePeer) {
+  uint32_t leaderId = waitForLeader();
+  ASSERT_NE(leaderId, 0u);
+
+  std::vector<uint32_t> followers;
+  for (auto &[id, node] : nodes_) {
+    if (id != leaderId)
+      followers.push_back(id);
+  }
+  ASSERT_EQ(followers.size(), 2u);
+
+  const uint32_t observed = followers[0];
+  const uint32_t victim = followers[1];
+  const auto kWindow = 1000ms;
+
+  // Baseline: how many heartbeats the observed follower gets when all is well.
+  nodes_[observed]->appendsReceived.store(0);
+  std::this_thread::sleep_for(kWindow);
+  int baseline = nodes_[observed]->appendsReceived.load();
+  ASSERT_GT(baseline, 5) << "no heartbeats observed even in the healthy case";
+
+  // Now take the OTHER follower away. Nothing about the observed follower or
+  // its link to the leader has changed.
+  nodes_[victim]->reachable.store(false);
+  std::this_thread::sleep_for(200ms); // let a round or two turn over
+
+  nodes_[observed]->appendsReceived.store(0);
+  std::this_thread::sleep_for(kWindow);
+  int degraded = nodes_[observed]->appendsReceived.load();
+
+  // Some drop is tolerable; a collapse is not. The leader must not let one
+  // dead peer dictate how often it talks to a healthy one.
+  EXPECT_GE(degraded, baseline * 7 / 10)
+      << "heartbeat cadence to a healthy follower fell from " << baseline
+      << "/s to " << degraded << "/s because a different peer went down";
+}
+
+// The user-visible consequence: losing a follower must not cost the cluster its
+// leader. Killing a follower leaves a quorum intact, so there is no legitimate
+// reason for the term to advance at all.
+TEST_F(RaftClusterTest, LosingAFollowerDoesNotTriggerReelection) {
+  uint32_t leaderId = waitForLeader();
+  ASSERT_NE(leaderId, 0u);
+
+  uint32_t victim = 0;
+  for (auto &[id, node] : nodes_) {
+    if (id != leaderId) {
+      victim = id;
+      break;
+    }
+  }
+  ASSERT_NE(victim, 0u);
+
+  nodes_[victim]->reachable.store(false);
+  std::this_thread::sleep_for(300ms); // settle
+
+  ASSERT_TRUE(nodes_[leaderId]->raft->isLeader())
+      << "leader stepped down when a follower became unreachable";
+
+  uint64_t stableTerm = nodes_[leaderId]->raft->currentTerm();
+
+  // Watch for a few seconds. Every re-election bumps the term, so a constant
+  // term is exactly "no elections happened".
+  auto deadline = std::chrono::steady_clock::now() + 3s;
+  while (std::chrono::steady_clock::now() < deadline) {
+    ASSERT_EQ(nodes_[leaderId]->raft->currentTerm(), stableTerm)
+        << "term advanced while a quorum was still intact -- the surviving "
+           "follower timed out waiting for heartbeats";
+    ASSERT_TRUE(nodes_[leaderId]->raft->isLeader())
+        << "leader lost leadership with a quorum still available";
+    std::this_thread::sleep_for(50ms);
+  }
 }
 
 int main(int argc, char **argv) {
