@@ -41,7 +41,7 @@ public:
    * No term is incremented and no vote is recorded on either side. This asks
    * only "would a majority elect me right now?". A node that cannot win --
    * because it is partitioned, or because the cluster already has a healthy
-   * leader -- gets a no and stays a follower, instead of bumping the term and
+   * leader, gets a no and stays a follower, instead of bumping the term and
    * forcing that leader to step down.
    *
    * Returns true if a majority would have voted for us.
@@ -67,7 +67,7 @@ public:
    *
    * A follower that is still hearing from its leader must refuse pre-votes,
    * however good the candidate's log is. Without that rule a node whose own
-   * link to the leader is broken -- an asymmetric partition -- could still
+   * link to the leader is broken (an asymmetric partition) could still
    * collect pre-votes from healthy followers and unseat a working leader.
    */
   bool recentlyHeardFromLeader() const;
@@ -100,9 +100,9 @@ private:
   /**
    * Guards the timer state and the RNG.
    *
-   * resetTimer() is reached from at least three threads -- the election loop,
+   * resetTimer() is reached from at least three threads: the election loop,
    * the heartbeat thread (via becomeFollower) and any RPC handler thread
-   * granting a vote or accepting a leader -- while timeUntilTimeout() reads it
+   * granting a vote or accepting a leader, while timeUntilTimeout() reads it
    * concurrently. std::mt19937 in particular is not merely torn by concurrent
    * use, its internal state is corrupted. ThreadSanitizer reports this on the
    * three-node cluster test.

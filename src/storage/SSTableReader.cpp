@@ -211,7 +211,7 @@ bool SSTableReader::loadBloomFilter() {
   }
 
   // numHashes comes from the footer we already parsed. It used to be re-read
-  // from the last 4 bytes of the file, which are the magic number -- yielding a
+  // from the last 4 bytes of the file, which are the magic number, yielding a
   // bloom filter that claimed 0x56455254 hash rounds.
   if (footer_.bloomNumHashes == 0) {
     LOG_ERROR << "SSTable bloom filter reports zero hash rounds: " << path_;

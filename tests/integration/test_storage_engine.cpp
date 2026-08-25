@@ -163,7 +163,7 @@ TEST_F(StorageEngineTest, ConcurrentWrites) {
 
 
 // Mixed read/write/scan traffic against one engine. The point is not just that
-// it returns correct answers but that it does so with no data race -- run this
+// it returns correct answers but that it does so with no data race, run this
 // under -DVERTEX_SANITIZE=thread, where the previously unlocked reads of
 // memtable_ in maybeFlush() and flushMemTable() are reported.
 TEST_F(StorageEngineTest, ConcurrentReadWriteScanIsRaceFree) {
@@ -257,8 +257,8 @@ TEST_F(StorageEngineTest, DataSurvivesReopen) {
 
 // A write that lands while a flush is in progress goes into the NEW MemTable,
 // but its WAL record was written to the segment the flush is about to retire.
-// Deleting that segment at rotation time -- rather than after the SSTable is
-// durable -- left such a write acknowledged with no record anywhere on disk.
+// Deleting that segment at rotation time, rather than after the SSTable is
+// durable, left such a write acknowledged with no record anywhere on disk.
 TEST_F(StorageEngineTest, WritesDuringAFlushSurviveReopen) {
   setenv("VERTEX_MEMTABLE_SIZE_MB", "1", 1);
 

@@ -3,7 +3,7 @@ flask-cors>=3.0.0
 grpcio>=1.50.0
 grpcio-tools>=1.50.0
 # protoc 5.27+ emits code importing google.protobuf.runtime_version, which does
-# not exist in protobuf 4.x -- generating stubs with a modern protoc against a
+# not exist in protobuf 4.x, generating stubs with a modern protoc against a
 # 4.x runtime fails at import, and server.py reports it only as "Proto not
 # loaded".
 protobuf>=5.27

@@ -59,7 +59,7 @@ struct WALEntry {
  * concurrent writers share one. The first writer to find no sync in flight
  * performs it on behalf of everyone whose record is already written; the rest
  * wait until the synced watermark passes their own record. This is the
- * LevelDB/RocksDB pattern -- N writers amortize into one sync without any of
+ * LevelDB/RocksDB pattern. N writers amortize into one sync without any of
  * them returning early.
  */
 class WAL {
@@ -83,7 +83,7 @@ public:
    * This does NOT delete anything. The caller rotates at the moment it freezes
    * the MemTable, so the closed segment holds exactly the writes in that frozen
    * table, and then deletes it only once those writes are durable in an
-   * SSTable. Deleting at rotation time -- which is what this used to do --
+   * SSTable. Deleting at rotation time, which is what this used to do --
    * discarded the WAL records of any write that had landed in the *new* MemTable
    * while the flush was still running.
    */

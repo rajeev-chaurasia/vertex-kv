@@ -104,7 +104,7 @@ TEST_F(CompactionTest, NewerTombstoneHidesOlderValue) {
 // Regression test for the compaction data-loss race.
 //
 // compactLevel() snapshotted its inputs under the lock, merged without it,
-// then re-acquired and called levels_[level].clear() -- discarding any table a
+// then re-acquired and called levels_[level].clear(), discarding any table a
 // concurrent flush had added in between.
 TEST_F(CompactionTest, FlushDuringCompactionIsNotLost) {
   Compaction c(testDir, 10);

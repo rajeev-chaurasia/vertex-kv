@@ -83,7 +83,7 @@ def check_node_status(node_name, node_info):
 
     Reads are linearizable: the server only answers a Get once it has confirmed
     it still holds a quorum, and refuses with FAILED_PRECONDITION otherwise. So
-    the Get response alone identifies the role -- there is no need to probe with
+    the Get response alone identifies the role, there is no need to probe with
     a write, which previously wrote a junk key into the store on every poll and,
     now that writes really do go through Raft, replicated it cluster-wide.
     """
@@ -111,7 +111,7 @@ def check_node_status(node_name, node_info):
 
         if code == grpc.StatusCode.UNAVAILABLE:
             if 'Could not confirm leadership' in details:
-                # Reachable, but cannot reach a quorum -- a partitioned leader.
+                # Reachable, but cannot reach a quorum, a partitioned leader.
                 return {'status': 'degraded', 'role': 'candidate',
                         'error': 'No quorum'}
             return {'status': 'offline', 'role': 'unknown', 'error': 'Node unreachable'}
@@ -129,8 +129,8 @@ def find_leader_address():
     """Return the address of the current leader, or None.
 
     Every operation used to be sent to node1 on the assumption that it was the
-    leader. It is not, after any failover -- including the one the dashboard's
-    own Leader Failover scenario triggers -- so each request has to find the
+    leader. It is not, after any failover, including the one the dashboard's
+    own Leader Failover scenario triggers, so each request has to find the
     leader rather than guess.
     """
     for node_name, node_info in NODES.items():

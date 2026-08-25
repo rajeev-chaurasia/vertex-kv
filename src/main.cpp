@@ -123,7 +123,7 @@ int main(int argc, char *argv[]) {
     });
 
     // The apply callback is the ONLY writer to the storage engine. Every
-    // node -- leader and follower alike -- mutates state exclusively here,
+    // node, leader and follower alike, mutates state exclusively here,
     // after the entry has been committed.
     gRaft->setApplyCallback(
         [&storage](uint64_t index, const std::string &command) {

@@ -20,7 +20,7 @@ using namespace std::chrono_literals;
  * A three-node Raft cluster wired up in-process.
  *
  * The RPC seams are std::function, so the whole cluster runs without gRPC,
- * sockets or containers -- which is exactly what makes leader election and
+ * sockets or containers, which is exactly what makes leader election and
  * commit behaviour testable at all. Peers can be partitioned by flipping a
  * flag, so failover is deterministic rather than timing-dependent.
  */
@@ -44,7 +44,7 @@ protected:
   //
   // A real gRPC call to a node that is down does not fail instantly: the
   // packets are dropped and the call blocks until its deadline. Returning
-  // false immediately -- which this harness used to do -- hides every cost of
+  // false immediately, which this harness used to do, hides every cost of
   // having a dead peer, which is exactly the thing under test here.
   static constexpr auto kSimulatedRpcTimeout = std::chrono::milliseconds(100);
 
@@ -378,7 +378,7 @@ TEST_F(RaftClusterTest, RepeatedLeadershipChurnDoesNotCrash) {
 // A leader's heartbeat round is issued to every peer in parallel but waits for
 // all of them, so one unreachable peer stretches the whole round to that peer's
 // RPC deadline. The healthy follower still gets its heartbeat promptly, but it
-// gets the NEXT one a deadline later -- its observed cadence collapses even
+// gets the NEXT one a deadline later, its observed cadence collapses even
 // though nothing is wrong with it.
 TEST_F(RaftClusterTest, HeartbeatCadenceIsIndependentOfAnUnreachablePeer) {
   uint32_t leaderId = waitForLeader();
@@ -446,7 +446,7 @@ TEST_F(RaftClusterTest, LosingAFollowerDoesNotTriggerReelection) {
   auto deadline = std::chrono::steady_clock::now() + 3s;
   while (std::chrono::steady_clock::now() < deadline) {
     ASSERT_EQ(nodes_[leaderId]->raft->currentTerm(), stableTerm)
-        << "term advanced while a quorum was still intact -- the surviving "
+        << "term advanced while a quorum was still intact, the surviving "
            "follower timed out waiting for heartbeats";
     ASSERT_TRUE(nodes_[leaderId]->raft->isLeader())
         << "leader lost leadership with a quorum still available";
@@ -467,7 +467,7 @@ TEST_F(RaftClusterTest, LosingAFollowerDoesNotTriggerReelection) {
 //
 // A node that is partitioned keeps timing out and campaigning, incrementing its
 // term each round. When it rejoins, its inflated term forces the healthy leader
-// to step down -- even though that leader was serving a perfectly good quorum
+// to step down, even though that leader was serving a perfectly good quorum
 // the whole time. One flapping node can unseat a working cluster indefinitely.
 //
 // With pre-vote it never gets that far: it cannot win a trial election while

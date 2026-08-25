@@ -48,11 +48,11 @@ StorageEngine::~StorageEngine() {
 
 void StorageEngine::put(const std::string &key, const std::string &value) {
   {
-    // Shared, not exclusive. Writers do not exclude each other -- the WAL and
-    // the MemTable each have their own lock -- and holding this exclusively
-    // meant only one writer could ever be inside the WAL, so group commit had
+    // Shared, not exclusive. The WAL and the MemTable each have their own
+    // lock, so writers need not exclude each other. Holding this exclusively
+    // meant only one writer could ever be inside the WAL, leaving group commit
     // nothing to batch. The lock is here solely to exclude the flush swap, so
-    // no write can be in flight across a MemTable freeze and WAL rotation.
+    // that no write is in flight across a MemTable freeze and WAL rotation.
     std::shared_lock<std::shared_mutex> lock(mutex_);
 
     uint64_t seqNum = ++sequenceNumber_;
@@ -169,7 +169,7 @@ StorageEngine::scan(const std::string &startKey, const std::string &endKey) {
   };
 
   // Scan active MemTable. This must go through forEach(), which holds the
-  // table's lock -- the active table has live writers rebalancing its tree.
+  // table's lock, the active table has live writers rebalancing its tree.
   active->forEach([&](const std::string &key, const MemTableEntry &entry) {
     addEntry(key, entry.value, entry.sequenceNumber, entry.deleted);
   });
@@ -214,7 +214,7 @@ void StorageEngine::flush() {
     // Swap active MemTable with a new one, and start a new WAL segment in the
     // same exclusive section. Because no writer can hold the shared lock right
     // now, the segment being closed contains exactly the writes in the frozen
-    // table -- nothing more, nothing less.
+    // table, nothing more, nothing less.
     memtable_->freeze();
     immutableMemtable_ = std::move(memtable_);
     memtable_ =
@@ -228,7 +228,7 @@ void StorageEngine::flush() {
 
 void StorageEngine::maybeFlush() {
   // This read used to be entirely unlocked while flush() reassigns memtable_
-  // under a unique lock -- a torn read of the pointer itself.
+  // under a unique lock, a torn read of the pointer itself.
   std::shared_ptr<MemTable> active;
   {
     std::shared_lock<std::shared_mutex> lock(mutex_);

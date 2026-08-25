@@ -30,7 +30,7 @@ bool durableSync(int fd);
  * Force a directory's entries to stable media.
  *
  * Creating or renaming a file is not durable until its parent directory is
- * itself synced -- after a crash the file's data can be intact while the
+ * itself synced, after a crash the file's data can be intact while the
  * directory entry pointing at it is gone.
  */
 bool syncDirectory(const std::string &dirPath);
@@ -40,7 +40,7 @@ bool syncDirectory(const std::string &dirPath);
  * rename it into place, then sync the parent directory.
  *
  * rename(2) is atomic, so a reader either sees the complete old file or the
- * complete new one -- never a half-written one.
+ * complete new one, never a half-written one.
  */
 bool atomicInstall(const std::string &tmpPath, const std::string &finalPath);
 

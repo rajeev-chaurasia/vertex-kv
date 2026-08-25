@@ -11,7 +11,7 @@ namespace vertex {
  *
  * The encoder used to live in KVServiceImpl and the decoder was written out by
  * hand inside a lambda in main.cpp. Keeping them apart meant the two could
- * drift, and the decoder called std::stoull on unvalidated input -- a malformed
+ * drift, and the decoder called std::stoull on unvalidated input, a malformed
  * command threw out of the apply thread and killed it.
  *
  * Wire format: op|keyLen|key|valueLen|value

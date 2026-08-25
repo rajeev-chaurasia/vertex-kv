@@ -67,8 +67,8 @@ void RaftNode::becomeFollower(uint64_t term) {
   election_->resetTimer();
 
   // Do NOT join the peer threads here. This function is reached from
-  // sendCallback, which runs ON one of them -- joining was a self-join
-  // (resource_deadlock_would_occur), and it was done while holding mutex_.
+  // sendCallback, which runs ON one of them. Joining was therefore a self-join
+  // (resource_deadlock_would_occur), done while holding mutex_.
   // Clearing state_ is enough: each peer loop tests it every iteration and
   // returns. The join happens in becomeLeader() or stop().
 
@@ -109,7 +109,7 @@ void RaftNode::becomeLeader() {
            << currentTerm_.load();
 
   // Reap any threads left over from a previous leadership before starting new
-  // ones -- assigning over a still-joinable std::thread calls std::terminate.
+  // ones, assigning over a still-joinable std::thread calls std::terminate.
   // This runs on the election thread, never on a peer thread, so it is safe.
   joinPeerThreads();
 
@@ -167,7 +167,7 @@ void RaftNode::electionLoop() {
     };
 
     // Trial election first. If we could not win, stay a follower and leave the
-    // term alone -- a partitioned or rejoining node must not be able to unseat
+    // term alone, a partitioned or rejoining node must not be able to unseat
     // a healthy leader simply by campaigning.
     if (!election_->runPreVote(prospectiveTerm, lastLogIndex, lastLogTerm,
                                voteCallback)) {
@@ -277,7 +277,7 @@ void RaftNode::peerLoop(uint32_t peerId, uint64_t term) {
     }
 
     // Sleep only the remainder. This peer's cadence depends on this peer
-    // alone -- a different peer being slow or dead cannot stretch it.
+    // alone, a different peer being slow or dead cannot stretch it.
     auto elapsed = std::chrono::steady_clock::now() - roundStart;
     if (elapsed < heartbeatInterval) {
       std::this_thread::sleep_for(heartbeatInterval - elapsed);
@@ -372,7 +372,7 @@ bool RaftNode::waitForApplied(uint64_t index, uint64_t term,
 
   while (running_) {
     if (lastApplied_ >= index) {
-      // Applied -- but an index alone proves nothing, because a later leader
+      // Applied, but an index alone proves nothing, because a later leader
       // can reuse the same slot for a different entry. Only a matching term
       // means *our* proposal is what got committed there.
       return log_.getTerm(index) == term;
@@ -614,7 +614,7 @@ void RaftNode::handleAppendEntries(uint64_t term, uint32_t leaderId,
 void RaftNode::persistHardStateLocked() {
   // Raft requires currentTerm and votedFor to be durable BEFORE the node
   // replies to any RPC that changed them. Persisting only at graceful shutdown
-  // -- which is what this used to do -- lets a crashed node forget its vote
+  //, which is what this used to do, lets a crashed node forget its vote
   // and vote a second time in the same term, which breaks election safety.
   if (statePath_.empty()) {
     return;

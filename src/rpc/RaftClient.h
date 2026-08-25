@@ -57,7 +57,7 @@ private:
    * Look up a peer's connection.
    *
    * Returns a shared_ptr, not a raw pointer into the map. The RPC itself runs
-   * without the lock held -- it can block for a full timeout -- so a raw
+   * without the lock held, it can block for a full timeout, so a raw
    * pointer into a map that removePeer() or addPeer() may rehash or erase was
    * a use-after-free waiting to happen.
    */

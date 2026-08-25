@@ -176,7 +176,7 @@ void WAL::syncUpTo(std::unique_lock<std::mutex> &lock, uint64_t target) {
 
   if (syncMode_ == WALSyncMode::ALWAYS) {
     // Sync without releasing the lock, so writers cannot coalesce. This is the
-    // deliberately unbatched baseline -- it exists to show what durability
+    // deliberately unbatched baseline. It exists to show what durability
     // costs per write, which is only meaningful if it really is one sync per
     // append.
     if (syncedSeq_ >= target) {
@@ -195,7 +195,7 @@ void WAL::syncUpTo(std::unique_lock<std::mutex> &lock, uint64_t target) {
   while (syncedSeq_ < target) {
     if (syncInProgress_) {
       // Another writer is syncing. Its sync covers every byte written before
-      // it started, which may already include our record -- wait and re-check.
+      // it started, which may already include our record. Wait and re-check.
       syncCond_.wait(lock);
       continue;
     }
@@ -397,7 +397,7 @@ void WAL::openNewSegment() {
   }
 
   // A newly created file's directory entry is not durable until the parent
-  // directory is synced -- otherwise a crash can lose the file entirely even
+  // directory is synced, otherwise a crash can lose the file entirely even
   // though its contents were written and synced.
   syncDirectory(directory_);
 

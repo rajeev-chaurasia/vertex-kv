@@ -199,7 +199,7 @@ bool Compaction::needsCompaction() const {
     for (const auto &sst : levels_[i]) {
       // Size is cached in the reader at open time. It used to come from
       // fs::file_size() with no error_code, which throws if the file has just
-      // been unlinked -- inside the background thread, killing compaction for
+      // been unlinked, inside the background thread, killing compaction for
       // the lifetime of the process.
       levelSize += sst->fileSize();
     }
@@ -280,7 +280,7 @@ void Compaction::compactLevel(int level) {
     }
 
     // A tombstone may only be discarded once no deeper level can still hold an
-    // older version of that key -- otherwise dropping it resurrects the value.
+    // older version of that key, otherwise dropping it resurrects the value.
     // The old rule (targetLevel < 2) dropped tombstones at level 2 regardless
     // of what lived below.
     dropTombstones = true;
@@ -316,7 +316,7 @@ void Compaction::compactLevel(int level) {
 
     // Remove exactly the tables we merged, by identity. This used to clear()
     // the whole level, which silently discarded any SSTable a concurrent flush
-    // had added during the merge -- straight data loss.
+    // had added during the merge. That is straight data loss.
     removeFromLevelLocked(level, inputs);
     removeFromLevelLocked(targetLevel, targetLevelInputs);
 
@@ -366,7 +366,7 @@ std::string Compaction::mergeSSTablesFiles(
 
   // Streaming k-way merge. The previous version read every entry of every
   // input fully into memory first, so peak usage was the size of the whole
-  // compaction -- unbounded for an LSM. Iterators hold one block each.
+  // compaction, which is unbounded for an LSM. Iterators hold one block each.
   std::vector<SSTableReader::Iterator> iters;
   iters.reserve(inputs.size());
   for (const auto &sst : inputs) {

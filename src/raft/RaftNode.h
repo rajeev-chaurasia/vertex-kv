@@ -164,7 +164,7 @@ private:
   /**
    * CheckQuorum: step down if we have not heard from a majority recently.
    *
-   * A partitioned leader has no way to notice it has been deposed -- nothing
+   * A partitioned leader has no way to notice it has been deposed, nothing
    * arrives to tell it. Left alone it stays "leader" indefinitely, which blocks
    * nothing but misreports the cluster and keeps it answering as though it were
    * authoritative. A leader that cannot reach a quorum must return to being a

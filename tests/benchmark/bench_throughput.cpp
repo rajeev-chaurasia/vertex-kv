@@ -90,7 +90,7 @@ BenchmarkResult runReadBenchmark(StorageEngine &engine, int numOps,
       std::mt19937 rng(t);
       // Draw only from keys that exist. The original drew from a space ten
       // times larger than the dataset, so ~90% of "reads" were bloom-filter
-      // rejections of keys that had never been written -- which is what made
+      // rejections of keys that had never been written, which is what made
       // the published read throughput look the way it did.
       std::uniform_int_distribution<int> dist(0, numOps - 1);
 

@@ -163,7 +163,7 @@ used there. Linux uses `fdatasync()`.
 Syncing is expensive and a single sync covers every byte written so far, so
 concurrent writers **group commit**: the first writer to find no sync in flight
 performs one on behalf of every record already written, and the others wait
-until the synced watermark passes their own. Nobody returns early — the batching
+until the synced watermark passes their own. Nobody returns early ,  the batching
 reduces the number of syncs, never the guarantee.
 
 SSTables are built under a temporary name and installed with fsync + rename, and
@@ -173,7 +173,7 @@ persisted before the node acts on them, since Raft's election-safety argument
 assumes a vote survives a crash.
 
 `VERTEX_WAL_SYNC=none` disables syncing entirely. It exists for benchmarking and
-is **not durable** — data reaches the page cache only, so it survives a process
+is **not durable** ,  data reaches the page cache only, so it survives a process
 crash but not a machine crash.
 
 ### Election stability
@@ -183,8 +183,8 @@ implementations, address liveness problems the core algorithm has under partial
 partitions:
 
 **Pre-Vote.** Before incrementing its term, a candidate runs a trial election
-asking only whether it *would* win. A node that cannot win -- because it is
-partitioned, or because a healthy leader already exists -- stays a follower and
+asking only whether it *would* win. A node that cannot win, because it is
+partitioned, or because a healthy leader already exists, stays a follower and
 leaves its term alone. Without this, an isolated node campaigns repeatedly and
 climbs to an ever-higher term (measured here: term 1 to 14 in three seconds);
 when it rejoins, that term obliges a working leader to step down. One flapping
@@ -193,7 +193,7 @@ node could unseat a healthy cluster indefinitely.
 A follower refuses pre-votes outright while a leader is known to be alive,
 regardless of the candidate's log. This covers asymmetric partitions, where a
 node cannot hear the leader but everyone else can. "A leader is alive" includes
-being that leader -- a leader that only asks whether it has *heard from* a
+being that leader, a leader that only asks whether it has *heard from* a
 leader exempts itself and will help a rejoining node depose it.
 
 **CheckQuorum.** A partitioned leader has nothing arriving to tell it that it
@@ -203,13 +203,13 @@ majority within an election timeout, it returns to being a follower.
 Replication is driven by one loop per peer, so an unreachable follower cannot
 affect how often any other follower is contacted. A single round over all peers
 that waits for each of them lets one dead node collapse the heartbeat cadence
-seen by healthy ones -- measured at a 3x drop -- which in turn causes the
+seen by healthy ones, measured at a 3x drop, which in turn causes the
 spurious elections these mechanisms exist to prevent.
 
 ### Consistency
 
 Writes are linearizable. A write is proposed to Raft and returns only once that
-entry has been committed and applied to the state machine — and the wait
+entry has been committed and applied to the state machine ,  and the wait
 verifies the entry still carries the proposed term, because a later leader can
 reuse the same index for a different entry. The Raft apply loop is the only
 writer to the storage engine, so leader and followers follow the identical path.
@@ -223,7 +223,7 @@ local state directly, which is faster and not linearizable.
 
 Losing an acknowledged write requires a *machine* crash: a process crash leaves
 the OS page cache intact, so data that only reached the page cache still comes
-back. That is exactly why a missing `fsync` can go unnoticed — it looks durable
+back. That is exactly why a missing `fsync` can go unnoticed ,  it looks durable
 under every test you can write without cutting power.
 
 The suite therefore checks two things it genuinely can: that records leave the
@@ -245,8 +245,8 @@ number. `none` is included only to show what the sync actually costs.
 
 | Sync mode | Writers | Throughput | Durable? |
 |-----------|---------|------------|----------|
-| `none` | 4 | 143,853 ops/s | **No** — page cache only |
-| `none` | 16 | 130,202 ops/s | **No** — page cache only |
+| `none` | 4 | 143,853 ops/s | **No** ,  page cache only |
+| `none` | 16 | 130,202 ops/s | **No** ,  page cache only |
 | `always` | 4 | 274 ops/s | Yes, one sync per write |
 | `group` | 1 | 262 ops/s | Yes |
 | `group` | 4 | 530 ops/s | Yes |

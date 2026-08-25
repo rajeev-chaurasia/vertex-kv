@@ -54,7 +54,7 @@ TEST_F(WALTest, AppendAndRecover) {
 
 // rotate() starts a new segment but deliberately keeps the old one. Deleting
 // at rotation time discarded the WAL records of any write that had already
-// landed in the new MemTable while the flush was still running -- an
+// landed in the new MemTable while the flush was still running, an
 // acknowledged write with no remaining record anywhere on disk.
 TEST_F(WALTest, RotateStartsNewSegmentWithoutDiscardingTheOldOne) {
   WAL wal(testDir);
@@ -166,12 +166,12 @@ TEST_F(WALTest, CorruptedEntry) {
 // A note on what these can and cannot prove. Losing acknowledged writes needs a
 // *machine* crash: a process crash leaves the OS page cache intact, so data that
 // only reached the page cache still survives. That is exactly why the original
-// bug went unnoticed -- ofstream::flush() pushes to the page cache, which looks
+// bug went unnoticed, ofstream::flush() pushes to the page cache, which looks
 // durable under every test you can write without cutting power.
 //
 // So we verify durability from two directions:
-//   1. ProcessCrash*   -- records leave the user-space buffer before the ack.
-//   2. *Sync*          -- a real sync call is issued before the ack, and group
+//   1. ProcessCrash*  , records leave the user-space buffer before the ack.
+//   2. *Sync*         , a real sync call is issued before the ack, and group
 //                         commit batches those calls across concurrent writers.
 // Genuine power-loss testing needs filesystem fault injection (dm-flakey and
 // similar), which is out of reach on this platform.

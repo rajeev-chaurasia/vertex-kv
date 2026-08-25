@@ -11,7 +11,7 @@ using namespace vertex;
 // Raft's election-safety argument rests on currentTerm and votedFor surviving a
 // crash. persistState() previously ran only at graceful shutdown (from main()'s
 // exit path), so a node that crashed mid-term forgot its vote and could vote a
-// second time in that same term -- which permits two leaders.
+// second time in that same term, which permits two leaders.
 class RaftHardStateTest : public ::testing::Test {
 protected:
   void SetUp() override {
@@ -43,7 +43,7 @@ TEST_F(RaftHardStateTest, GrantedVoteSurvivesWithoutGracefulShutdown) {
 
     ASSERT_TRUE(granted) << "precondition: the vote is granted";
     EXPECT_EQ(node.currentTerm(), kTerm);
-    // No persistState() call here -- the vote must already be durable.
+    // No persistState() call here, the vote must already be durable.
   }
 
   // A fresh node reading the same directory, as after a restart.

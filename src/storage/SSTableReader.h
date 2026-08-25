@@ -18,7 +18,7 @@ namespace vertex {
  * and range scans.
  *
  * Thread safety: fully concurrent. Reads go through pread(), which takes the
- * offset as an argument and so touches no shared file cursor -- the previous
+ * offset as an argument and so touches no shared file cursor, the previous
  * seekg()+read() pair on a shared ifstream let concurrent readers interleave
  * and receive each other's blocks. After construction all state is immutable,
  * so no locking is needed on the read path at all.

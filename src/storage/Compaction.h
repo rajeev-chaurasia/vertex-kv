@@ -25,7 +25,7 @@ public:
   /**
    * @param baseLevelSize Size budget for level 1, multiplied by
    *        sizeMultiplier for each level below. Injectable so tests can drive
-   *        deep compactions without writing 64 MB of data -- the deeper levels
+   *        deep compactions without writing 64 MB of data, the deeper levels
    *        are exactly where tombstone collection gets interesting.
    */
   Compaction(const std::string &dataDir, int sizeMultiplier = 10,
@@ -64,7 +64,7 @@ private:
   void compactLevel(int level);
 
   // Merge multiple SSTables into one. `dropTombstones` may only be set when
-  // the target is the deepest level -- see the comment at the call site.
+  // the target is the deepest level, see the comment at the call site.
   // Returns the output path, or "" if the merge produced no entries.
   std::string
   mergeSSTablesFiles(const std::vector<std::shared_ptr<SSTableReader>> &inputs,

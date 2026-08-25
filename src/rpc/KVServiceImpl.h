@@ -16,7 +16,7 @@ namespace vertex {
  * writes to storage itself: the Raft apply loop is the single writer, which is
  * what makes the acknowledgement mean anything.
  *
- * Reads are linearizable by default -- served only by a leader that has
+ * Reads are linearizable by default, served only by a leader that has
  * confirmed it still holds a quorum (ReadIndex). Set VERTEX_ALLOW_STALE_READS
  * to serve them from local state instead.
  */

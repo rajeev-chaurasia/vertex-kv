@@ -81,7 +81,7 @@ grpc::Status KVServiceImpl::Put(grpc::ServerContext *context,
 
   std::string error;
   // Note: no storage_->put() here. The Raft apply loop performs the write, so
-  // the leader and every follower go through exactly the same path -- this
+  // the leader and every follower go through exactly the same path, this
   // used to write locally *as well*, applying every leader write twice and
   // doing so whether or not the entry ever committed.
   if (replicate(Command::put(request->key(), std::string(request->value())),
