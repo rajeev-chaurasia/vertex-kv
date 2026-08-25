@@ -163,7 +163,7 @@ used there. Linux uses `fdatasync()`.
 Syncing is expensive and a single sync covers every byte written so far, so
 concurrent writers **group commit**: the first writer to find no sync in flight
 performs one on behalf of every record already written, and the others wait
-until the synced watermark passes their own. Nobody returns early ,  the batching
+until the synced watermark passes their own. Nobody returns early: the batching
 reduces the number of syncs, never the guarantee.
 
 SSTables are built under a temporary name and installed with fsync + rename, and
@@ -173,7 +173,7 @@ persisted before the node acts on them, since Raft's election-safety argument
 assumes a vote survives a crash.
 
 `VERTEX_WAL_SYNC=none` disables syncing entirely. It exists for benchmarking and
-is **not durable** ,  data reaches the page cache only, so it survives a process
+is **not durable**. Data reaches the page cache only, so it survives a process
 crash but not a machine crash.
 
 ### Election stability
@@ -209,7 +209,7 @@ spurious elections these mechanisms exist to prevent.
 ### Consistency
 
 Writes are linearizable. A write is proposed to Raft and returns only once that
-entry has been committed and applied to the state machine ,  and the wait
+entry has been committed and applied to the state machine, and the wait
 verifies the entry still carries the proposed term, because a later leader can
 reuse the same index for a different entry. The Raft apply loop is the only
 writer to the storage engine, so leader and followers follow the identical path.
@@ -223,7 +223,7 @@ local state directly, which is faster and not linearizable.
 
 Losing an acknowledged write requires a *machine* crash: a process crash leaves
 the OS page cache intact, so data that only reached the page cache still comes
-back. That is exactly why a missing `fsync` can go unnoticed ,  it looks durable
+back. That is exactly why a missing `fsync` can go unnoticed: it looks durable
 under every test you can write without cutting power.
 
 The suite therefore checks two things it genuinely can: that records leave the
@@ -245,16 +245,18 @@ number. `none` is included only to show what the sync actually costs.
 
 | Sync mode | Writers | Throughput | Durable? |
 |-----------|---------|------------|----------|
-| `none` | 4 | 143,853 ops/s | **No** ,  page cache only |
-| `none` | 16 | 130,202 ops/s | **No** ,  page cache only |
+| `none` | 4 | 143,853 ops/s | **No**, page cache only |
+| `none` | 16 | 130,202 ops/s | **No**, page cache only |
 | `always` | 4 | 274 ops/s | Yes, one sync per write |
 | `group` | 1 | 262 ops/s | Yes |
 | `group` | 4 | 530 ops/s | Yes |
 | `group` | 16 | 2,128 ops/s | Yes |
 | `group` | 32 | 4,021 ops/s | Yes |
 
-Roughly 260 syncs/s is this drive's `F_FULLFSYNC` rate, and it is the ceiling for
-a single writer. `always` stays flat there no matter how many writers there are.
+Roughly 269 syncs/s is this drive's `F_FULLFSYNC` rate, measured directly, and it
+is the ceiling for a single writer. The WAL reaches 262/s single-threaded, so it
+is running at 97 percent of what the hardware allows and the remaining cost is
+the sync itself rather than anything above it. `always` stays flat there no matter how many writers there are.
 `group` scales past it because the syncs are shared: the number of syncs stays
 roughly constant while the number of writes rises, so 32 writers get ~15x the
 throughput of one.
@@ -268,6 +270,27 @@ throughput of one.
 
 Reads are unaffected by sync mode. These figures are for a dataset that fits in
 the MemTable; reads served from SSTables pay a `pread` and a block CRC check.
+
+### Where the durability cost comes from
+
+Measured on this machine with a 128-byte append, isolated from the rest of the
+engine:
+
+| | ms per write | writes/sec |
+|---|---:|---:|
+| no sync | 0.0021 | 478,011 |
+| `fsync` | 0.0200 | 50,084 |
+| `F_FULLFSYNC` | 3.7223 | 269 |
+
+That 1,779x span between the first and last row is the entire difference between
+the old published figure and the current one. The old benchmark never left the
+page cache.
+
+The middle row is the trap. On macOS `fsync` returns once data reaches the drive,
+which is free to hold it in a volatile cache, so it is 186 times faster than
+`F_FULLFSYNC` while providing no protection against power loss. Code ported from
+Linux calls `fsync` and looks durable under every test that can be run without
+cutting power.
 
 > **On the previously published figures.** This README used to claim 206,825
 > writes/s and 715,877 reads/s. The write number was measured with no `fsync`
