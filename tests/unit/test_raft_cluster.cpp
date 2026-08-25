@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -136,7 +137,26 @@ protected:
     auto t = nodes_.find(to);
     if (f == nodes_.end() || t == nodes_.end())
       return false;
-    return f->second->reachable.load() && t->second->reachable.load();
+
+    if (!f->second->reachable.load() || !t->second->reachable.load())
+      return false;
+
+    // Directional cuts model asymmetric partitions, where traffic flows one way
+    // but not the other. Symmetric reachability alone cannot express the case
+    // leader stickiness exists for.
+    std::lock_guard<std::mutex> lock(cutLinksMutex_);
+    return cutLinks_.count({from, to}) == 0;
+  }
+
+  // Sever traffic from `from` to `to`, leaving the reverse direction intact.
+  void cutLink(uint32_t from, uint32_t to) {
+    std::lock_guard<std::mutex> lock(cutLinksMutex_);
+    cutLinks_.insert({from, to});
+  }
+
+  void restoreLink(uint32_t from, uint32_t to) {
+    std::lock_guard<std::mutex> lock(cutLinksMutex_);
+    cutLinks_.erase({from, to});
   }
 
   // Waits for exactly one leader to emerge and returns its id, or 0.
@@ -160,6 +180,15 @@ protected:
 
   std::string testDir;
   std::map<uint32_t, std::unique_ptr<Node>> nodes_;
+
+  struct LinkHash {
+    size_t operator()(const std::pair<uint32_t, uint32_t> &p) const {
+      return (static_cast<size_t>(p.first) << 32) ^ p.second;
+    }
+  };
+
+  mutable std::mutex cutLinksMutex_;
+  std::unordered_set<std::pair<uint32_t, uint32_t>, LinkHash> cutLinks_;
 };
 
 TEST_F(RaftClusterTest, ElectsExactlyOneLeader) {
@@ -496,11 +525,15 @@ TEST_F(RaftClusterTest, RejoiningNodeDoesNotDisturbTheLeader) {
       << "a rejoining node forced a term change";
 }
 
-// Leader stickiness: a follower still hearing from its leader must refuse
-// pre-votes outright. Without it, a node suffering an asymmetric partition --
-// it cannot hear the leader, but everyone else can -- could still gather
-// pre-votes from healthy followers and unseat a working leader.
-TEST_F(RaftClusterTest, FollowersRefusePreVotesWhileTheirLeaderIsAlive) {
+// Leader stickiness under an asymmetric partition, which is the case it exists
+// for.
+//
+// One follower stops receiving the leader's heartbeats while every other link
+// stays up. It times out and campaigns, and its log is perfectly current, so a
+// plain up-to-dateness check would grant it a vote. The other follower is still
+// hearing from the leader, so it must refuse anyway. Otherwise a node with one
+// broken link can unseat a leader that is serving everyone else correctly.
+TEST_F(RaftClusterTest, AsymmetricPartitionDoesNotUnseatAHealthyLeader) {
   uint32_t leaderId = waitForLeader();
   ASSERT_NE(leaderId, 0u);
 
@@ -511,19 +544,36 @@ TEST_F(RaftClusterTest, FollowersRefusePreVotesWhileTheirLeaderIsAlive) {
   }
   ASSERT_EQ(followers.size(), 2u);
 
+  const uint32_t deafened = followers[0];
   uint64_t stableTerm = nodes_[leaderId]->raft->currentTerm();
 
-  // Break only the link from one follower to the leader, leaving that
-  // follower's links to its peers intact.
-  nodes_[followers[0]]->appendsReceived.store(0);
+  // Replicate an entry first so every log is current. The deafened follower
+  // must be refused on stickiness grounds, not because its log is behind.
+  auto result =
+      nodes_[leaderId]->raft->propose(Command::put("shared", "1").encode());
+  ASSERT_TRUE(result.success);
+  ASSERT_TRUE(
+      nodes_[leaderId]->raft->waitForApplied(result.index, result.term, 5s));
+  std::this_thread::sleep_for(300ms);
+
+  // Cut only leader to deafened. The reverse direction, and both links to the
+  // other follower, stay up.
+  cutLink(leaderId, deafened);
   nodes_[followers[1]]->preVotesReceived.store(0);
 
-  std::this_thread::sleep_for(2s);
+  std::this_thread::sleep_for(3s);
 
-  // The leader keeps its term: the other follower, still hearing heartbeats,
-  // declines to help anyone unseat it.
-  EXPECT_TRUE(nodes_[leaderId]->raft->isLeader());
-  EXPECT_EQ(nodes_[leaderId]->raft->currentTerm(), stableTerm);
+  EXPECT_GT(nodes_[followers[1]]->preVotesReceived.load(), 0)
+      << "the deafened follower never campaigned, so the rule was never "
+         "exercised";
+
+  EXPECT_TRUE(nodes_[leaderId]->raft->isLeader())
+      << "a follower with one broken link unseated a leader that was serving "
+         "the rest of the cluster";
+  EXPECT_EQ(nodes_[leaderId]->raft->currentTerm(), stableTerm)
+      << "an asymmetric partition forced a term change";
+
+  restoreLink(leaderId, deafened);
 }
 
 // CheckQuorum: a partitioned leader has nothing arriving to tell it that it has

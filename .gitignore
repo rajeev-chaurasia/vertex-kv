@@ -13,4 +13,4 @@ vertex_test_data_*
 vertex_test_wal_*
 .vscode/
 .env
-build/
+build*/
