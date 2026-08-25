@@ -1,2 +1,0 @@
-/usr/bin/ar qc libvertex_proto.a CMakeFiles/vertex_proto.dir/generated/kv_service.pb.cc.o CMakeFiles/vertex_proto.dir/generated/kv_service.grpc.pb.cc.o CMakeFiles/vertex_proto.dir/generated/raft_service.pb.cc.o CMakeFiles/vertex_proto.dir/generated/raft_service.grpc.pb.cc.o
-/usr/bin/ranlib libvertex_proto.a

@@ -1,3 +1,0 @@
-# Hashes of file build rules.
-749de85ef7ce8b017cf8fc5799aa95b9 generated/kv_service.pb.cc
-b53517fcf1ea390bcdcc0bd42090394f generated/raft_service.pb.cc
