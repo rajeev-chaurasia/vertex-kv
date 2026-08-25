@@ -132,7 +132,7 @@ Run in terminal -> `cd build && ctest`
 | **Compaction** | `test_compaction` | Level-0 recency ordering, flush racing a compaction, tombstone collection. |
 | **Raft Log** | `test_raft_log` | Appending, truncation, conflict resolution, durable persistence, torn and corrupt tails. |
 | **Raft State** | `test_raft_state` | Term and vote surviving a crash; no double-voting in a term. |
-| **Raft Cluster** | `test_raft_cluster` | In-process 3-node cluster: election, commit acknowledgement, failover, partitioned leader behaviour. |
+| **Raft Cluster** | `test_raft_cluster` | In-process 3-node cluster with partitionable, directional links: election, commit acknowledgement, failover, pre-vote, check quorum, heartbeat cadence. |
 | **Command** | `test_command` | Encode/decode round-trips, delimiters in keys, malformed input. |
 | **Storage** | `test_storage_engine` | Integration of MemTable+WAL+SSTables, concurrent traffic, durability across flush. |
 
@@ -279,26 +279,20 @@ the MemTable; reads served from SSTables pay a `pread` and a block CRC check.
 ## Correctness
 
 Most fixes here ship with a test that was confirmed to fail against the previous
-behaviour, so the regression is demonstrable rather than asserted. Confirmed
-this way: level-0 recency ordering, flush-racing-compaction, tombstone
-resurrection, concurrent SSTable reads, a partitioned leader acknowledging
-writes, durable Raft log appends, and a node double-voting in a term.
+behaviour, so the regression is demonstrable rather than asserted.
+[docs/correctness.md](docs/correctness.md) records what each defect was, what
+changed, and which test pins it, including the two durability tests that pass but
+were not confirmed to fail and the gaps that remain.
 
-Two durability tests pass but were *not* confirmed to fail against the old code,
-and are listed here rather than folded in with the rest. The WAL process-crash
-test cannot distinguish a missing `fsync` at all (see below). The
-flush-window test exercises a narrow interleaving that the current segment
-bookkeeping refuses to reproduce on demand.
-
-The suite runs clean under both ThreadSanitizer and AddressSanitizer/UBSan:
+The suite runs clean under both ThreadSanitizer and AddressSanitizer with UBSan:
 
 ```bash
 cmake -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DVERTEX_SANITIZE=thread && cmake --build build-tsan --parallel && ctest --test-dir build-tsan --output-on-failure
 ```
 
-Notable properties under test:
+Properties under test:
 
-- an acknowledged write survives a process crash, and a real sync precedes the ack
+- an acknowledged write survives a process crash, and a real sync precedes it
 - concurrent readers of one SSTable never observe each other's blocks
 - level 0 returns the newest version of a key, across restarts
 - a flush landing mid-compaction is not discarded
@@ -306,6 +300,33 @@ Notable properties under test:
 - a granted vote survives a crash, so a node cannot vote twice in one term
 - a partitioned leader does not acknowledge writes it cannot commit
 - a torn or corrupt Raft log tail loads its valid prefix instead of crashing
-- an isolated node does not inflate its term, and does not depose the leader on rejoining
+- an isolated node does not inflate its term, and does not depose the leader on
+  rejoining
+- an asymmetric partition does not unseat a leader that is serving the rest of
+  the cluster
 - a leader that cannot reach a quorum steps down without being told
-- one unreachable follower does not change how often healthy followers are contacted
+- one unreachable follower does not change how often healthy followers are
+  contacted
+
+## Contributing
+
+`script/check_prose.rb` enforces the authoring rules on the tracked tree and on
+commit messages. Run it before committing:
+
+```bash
+ruby script/check_prose.rb
+```
+
+## Limitations
+
+Stated plainly, because they are the questions a reader should ask next.
+
+- **No snapshotting or log compaction.** The Raft log grows without bound, so a
+  long lived cluster accumulates entries indefinitely.
+- **Fixed membership.** The cluster is configured at startup. There is no joint
+  consensus and no single server membership change.
+- **Durability is verified indirectly.** The tests confirm a sync is issued
+  before the acknowledgement, not that the data survives power loss. Proving the
+  latter needs filesystem fault injection.
+- **Reads are linearizable through ReadIndex, not a leader lease.** Every
+  linearizable read costs a quorum round trip.
