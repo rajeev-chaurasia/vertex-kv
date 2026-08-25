@@ -23,8 +23,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'proto_gen'))
 try:
     import kv_service_pb2
     import kv_service_pb2_grpc
-except ImportError:
-    print("Proto files not generated. Run: python generate_protos.py")
+except ImportError as e:
+    # Report the underlying reason. Swallowing it made a protobuf runtime
+    # version mismatch look identical to "you forgot to run the generator",
+    # and every node then showed up as offline with no explanation.
+    print(f"Could not import generated protos: {e}")
+    print("If the files are missing, run: python generate_protos.py")
+    print("If they exist, check protobuf runtime version (see requirements.txt)")
     kv_service_pb2 = None
     kv_service_pb2_grpc = None
 
@@ -74,46 +79,77 @@ def get_kv_stub(node_address):
     return kv_service_pb2_grpc.KVServiceStub(channel)
 
 def check_node_status(node_name, node_info):
-    """Check if a node is reachable and determine its role (leader/follower)"""
+    """Check if a node is reachable and determine its role (leader/follower).
+
+    Reads are linearizable: the server only answers a Get once it has confirmed
+    it still holds a quorum, and refuses with FAILED_PRECONDITION otherwise. So
+    the Get response alone identifies the role -- there is no need to probe with
+    a write, which previously wrote a junk key into the store on every poll and,
+    now that writes really do go through Raft, replicated it cluster-wide.
+    """
     import time
     try:
         stub = get_kv_stub(node_info['address'])
         if stub is None:
             return {'status': 'offline', 'role': 'unknown', 'error': 'Proto not loaded'}
-        
-        # First, check connectivity with a GET
+
         start = time.time()
         request = kv_service_pb2.GetRequest(key="__status_check__")
-        stub.Get(request, timeout=0.5)
+        stub.Get(request, timeout=1.0)
         latency = (time.time() - start) * 1000
-        
-        # Try a PUT to see if this is the leader
-        # If successful, it's the leader. If we get "Not leader", it's a follower
-        try:
-            put_req = kv_service_pb2.PutRequest(
-                key="__leader_probe__", 
-                value=b"probe"
-            )
-            resp = stub.Put(put_req, timeout=0.5)
-            if resp.success:
-                return {'status': 'healthy', 'role': 'leader', 'latency_ms': round(latency, 1)}
-            elif 'Not leader' in resp.error or 'Redirect' in resp.error:
-                return {'status': 'healthy', 'role': 'follower', 'latency_ms': round(latency, 1)}
-            else:
-                return {'status': 'healthy', 'role': 'unknown', 'latency_ms': round(latency, 1)}
-        except grpc.RpcError:
-            # PUT failed but GET worked - likely a follower
-            return {'status': 'healthy', 'role': 'follower', 'latency_ms': round(latency, 1)}
-            
+
+        # The read was served, so this node is the leader and confirmed it.
+        return {'status': 'healthy', 'role': 'leader', 'latency_ms': round(latency, 1)}
+
     except grpc.RpcError as e:
-        if e.code() == grpc.StatusCode.UNAVAILABLE:
+        code = e.code()
+        details = e.details() or ''
+
+        if code == grpc.StatusCode.FAILED_PRECONDITION and 'Not leader' in details:
+            # A healthy follower, declining to serve a linearizable read.
+            return {'status': 'healthy', 'role': 'follower', 'latency_ms': 0}
+
+        if code == grpc.StatusCode.UNAVAILABLE:
+            if 'Could not confirm leadership' in details:
+                # Reachable, but cannot reach a quorum -- a partitioned leader.
+                return {'status': 'degraded', 'role': 'candidate',
+                        'error': 'No quorum'}
             return {'status': 'offline', 'role': 'unknown', 'error': 'Node unreachable'}
-        elif e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+
+        if code == grpc.StatusCode.DEADLINE_EXCEEDED:
             return {'status': 'slow', 'role': 'unknown', 'error': 'Timeout'}
-        else:
-            return {'status': 'healthy', 'role': 'unknown', 'latency_ms': 0}
+
+        return {'status': 'healthy', 'role': 'unknown', 'latency_ms': 0}
+
     except Exception as e:
         return {'status': 'offline', 'role': 'unknown', 'error': str(e)[:50]}
+
+
+def find_leader_address():
+    """Return the address of the current leader, or None.
+
+    Every operation used to be sent to node1 on the assumption that it was the
+    leader. It is not, after any failover -- including the one the dashboard's
+    own Leader Failover scenario triggers -- so each request has to find the
+    leader rather than guess.
+    """
+    for node_name, node_info in NODES.items():
+        status = check_node_status(node_name, node_info)
+        if status.get('role') == 'leader':
+            return node_info['address']
+    return None
+
+
+def get_leader_stub():
+    """Stub for the current leader. Returns (stub, error_message)."""
+    address = find_leader_address()
+    if address is None:
+        return None, 'No leader available (cluster may be electing)'
+    stub = get_kv_stub(address)
+    if stub is None:
+        return None, 'gRPC not available'
+    return stub, None
+
 
 # ============ API Routes ============
 
@@ -151,10 +187,9 @@ def put_key():
         return jsonify({'success': False, 'error': 'Key is required'}), 400
     
     try:
-        # Try node1 first (usually the leader)
-        stub = get_kv_stub(NODES['node1']['address'])
+        stub, err = get_leader_stub()
         if stub is None:
-            return jsonify({'success': False, 'error': 'gRPC not available'}), 500
+            return jsonify({'success': False, 'error': err}), 503
         
         req = kv_service_pb2.PutRequest(key=key, value=encode_value(value))
         start = time.time()
@@ -181,9 +216,9 @@ def get_key():
         return jsonify({'found': False, 'error': 'Key is required'}), 400
     
     try:
-        stub = get_kv_stub(NODES['node1']['address'])
+        stub, err = get_leader_stub()
         if stub is None:
-            return jsonify({'found': False, 'error': 'gRPC not available'}), 500
+            return jsonify({'found': False, 'error': err}), 503
         
         req = kv_service_pb2.GetRequest(key=key)
         start = time.time()
@@ -212,9 +247,9 @@ def delete_key():
         return jsonify({'success': False, 'error': 'Key is required'}), 400
     
     try:
-        stub = get_kv_stub(NODES['node1']['address'])
+        stub, err = get_leader_stub()
         if stub is None:
-            return jsonify({'success': False, 'error': 'gRPC not available'}), 500
+            return jsonify({'success': False, 'error': err}), 503
         
         req = kv_service_pb2.DeleteRequest(key=key)
         start = time.time()
@@ -239,9 +274,9 @@ def test_basic_crud():
     results = []
     
     try:
-        stub = get_kv_stub(NODES['node1']['address'])
+        stub, err = get_leader_stub()
         if stub is None:
-            return jsonify({'success': False, 'error': 'gRPC not available'}), 500
+            return jsonify({'success': False, 'error': err}), 503
         
         # PUT
         key = f"test:crud:{int(time.time())}"
@@ -283,9 +318,9 @@ def test_batch_write():
     results = {'total': count, 'successful': 0, 'failed': 0, 'latencies': []}
     
     try:
-        stub = get_kv_stub(NODES['node1']['address'])
+        stub, err = get_leader_stub()
         if stub is None:
-            return jsonify({'success': False, 'error': 'gRPC not available'}), 500
+            return jsonify({'success': False, 'error': err}), 503
         
         start_time = time.time()
         
@@ -319,9 +354,9 @@ def test_consistency():
     results = []
     
     try:
-        stub = get_kv_stub(NODES['node1']['address'])
+        stub, err = get_leader_stub()
         if stub is None:
-            return jsonify({'success': False, 'error': 'gRPC not available'}), 500
+            return jsonify({'success': False, 'error': err}), 503
         
         # Write a key
         key = f"consistency:{int(time.time())}"

@@ -247,9 +247,19 @@ the MemTable; reads served from SSTables pay a `pread` and a block CRC check.
 
 ## Correctness
 
-Every fix in this codebase ships with a test that fails against the previous
-behaviour, so the regressions are demonstrable rather than asserted. The suite
-runs clean under both ThreadSanitizer and AddressSanitizer/UBSan:
+Most fixes here ship with a test that was confirmed to fail against the previous
+behaviour, so the regression is demonstrable rather than asserted. Confirmed
+this way: level-0 recency ordering, flush-racing-compaction, tombstone
+resurrection, concurrent SSTable reads, a partitioned leader acknowledging
+writes, durable Raft log appends, and a node double-voting in a term.
+
+Two durability tests pass but were *not* confirmed to fail against the old code,
+and are listed here rather than folded in with the rest. The WAL process-crash
+test cannot distinguish a missing `fsync` at all (see below). The
+flush-window test exercises a narrow interleaving that the current segment
+bookkeeping refuses to reproduce on demand.
+
+The suite runs clean under both ThreadSanitizer and AddressSanitizer/UBSan:
 
 ```bash
 cmake -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DVERTEX_SANITIZE=thread && cmake --build build-tsan --parallel && ctest --test-dir build-tsan --output-on-failure
