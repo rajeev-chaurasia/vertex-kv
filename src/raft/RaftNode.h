@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace vertex {
@@ -41,7 +42,8 @@ public:
   using RequestVoteRPC =
       std::function<bool(uint32_t peerId, uint64_t term, uint32_t candidateId,
                          uint64_t lastLogIndex, uint64_t lastLogTerm,
-                         uint64_t &responseTerm, bool &voteGranted)>;
+                         bool preVote, uint64_t &responseTerm,
+                         bool &voteGranted)>;
 
   using AppendEntriesRPC = std::function<bool(
       uint32_t peerId, uint64_t term, uint32_t leaderId, uint64_t prevLogIndex,
@@ -111,9 +113,15 @@ public:
   bool confirmLeadership(std::chrono::milliseconds timeout);
 
   // RPC handlers (called by gRPC service)
+  /**
+   * @param preVote when set, this is a trial election. Neither side updates
+   *        currentTerm or votedFor, and the vote is refused outright if we have
+   *        heard from a leader within the last election timeout.
+   */
   void handleRequestVote(uint64_t term, uint32_t candidateId,
                          uint64_t lastLogIndex, uint64_t lastLogTerm,
-                         uint64_t &responseTerm, bool &voteGranted);
+                         bool preVote, uint64_t &responseTerm,
+                         bool &voteGranted);
 
   void handleAppendEntries(uint64_t term, uint32_t leaderId,
                            uint64_t prevLogIndex, uint64_t prevLogTerm,
@@ -152,6 +160,22 @@ private:
 
   // Write currentTerm/votedFor to stable media. Caller must hold mutex_.
   void persistHardStateLocked();
+
+  /**
+   * CheckQuorum: step down if we have not heard from a majority recently.
+   *
+   * A partitioned leader has no way to notice it has been deposed -- nothing
+   * arrives to tell it. Left alone it stays "leader" indefinitely, which blocks
+   * nothing but misreports the cluster and keeps it answering as though it were
+   * authoritative. A leader that cannot reach a quorum must return to being a
+   * follower on its own.
+   */
+  void checkQuorumOrStepDown();
+
+  // Per-peer time of the last successful AppendEntries response.
+  std::mutex contactMutex_;
+  std::unordered_map<uint32_t, std::chrono::steady_clock::time_point>
+      lastPeerContact_;
 
   // Configuration
   uint32_t nodeId_;

@@ -22,7 +22,7 @@ class Election {
 public:
   using VoteCallback =
       std::function<bool(uint32_t peerId, uint64_t term, uint64_t lastLogIndex,
-                         uint64_t lastLogTerm)>;
+                         uint64_t lastLogTerm, bool preVote)>;
 
   Election(uint32_t nodeId, const std::vector<uint32_t> &peerIds);
 
@@ -34,6 +34,20 @@ public:
 
   // Get time until next timeout (for scheduling)
   std::chrono::milliseconds timeUntilTimeout() const;
+
+  /**
+   * Run a pre-vote round for the term we would campaign in.
+   *
+   * No term is incremented and no vote is recorded on either side. This asks
+   * only "would a majority elect me right now?". A node that cannot win --
+   * because it is partitioned, or because the cluster already has a healthy
+   * leader -- gets a no and stays a follower, instead of bumping the term and
+   * forcing that leader to step down.
+   *
+   * Returns true if a majority would have voted for us.
+   */
+  bool runPreVote(uint64_t prospectiveTerm, uint64_t lastLogIndex,
+                  uint64_t lastLogTerm, const VoteCallback &requestVote);
 
   // Start a new election
   // Returns true if we won, false if election failed or timed out
@@ -47,6 +61,19 @@ public:
                     uint64_t candidateLastLogIndex,
                     uint64_t candidateLastLogTerm, uint64_t currentTerm,
                     std::optional<uint32_t> &votedFor, bool myLogIsAsUpToDate);
+
+  /**
+   * True if we have heard from a leader within the last election timeout.
+   *
+   * A follower that is still hearing from its leader must refuse pre-votes,
+   * however good the candidate's log is. Without that rule a node whose own
+   * link to the leader is broken -- an asymmetric partition -- could still
+   * collect pre-votes from healthy followers and unseat a working leader.
+   */
+  bool recentlyHeardFromLeader() const;
+
+  // Record contact from a valid leader (an accepted AppendEntries).
+  void noteLeaderContact();
 
   // Record that we voted for ourselves this term
   void votedForSelf() { votesReceived_ = 1; }
@@ -85,6 +112,10 @@ private:
   // Timer state
   std::chrono::steady_clock::time_point lastReset_;
   std::chrono::milliseconds currentTimeout_;
+
+  // Last accepted contact from a leader, for the pre-vote stickiness rule.
+  std::chrono::steady_clock::time_point lastLeaderContact_{};
+  bool hadLeaderContact_ = false;
 
   // Election state
   std::atomic<int> votesReceived_{0};

@@ -17,13 +17,14 @@ RaftServiceImpl::RequestVote(grpc::ServerContext *context,
 
   raft_->handleRequestVote(request->term(), request->candidate_id(),
                            request->last_log_index(), request->last_log_term(),
-                           responseTerm, voteGranted);
+                           request->pre_vote(), responseTerm, voteGranted);
 
   response->set_term(responseTerm);
   response->set_vote_granted(voteGranted);
 
-  LOG_DEBUG << "RequestVote from " << request->candidate_id() << " term "
-            << request->term() << " -> granted=" << voteGranted;
+  LOG_DEBUG << (request->pre_vote() ? "PreVote" : "RequestVote") << " from "
+            << request->candidate_id() << " term " << request->term()
+            << " -> granted=" << voteGranted;
 
   return grpc::Status::OK;
 }

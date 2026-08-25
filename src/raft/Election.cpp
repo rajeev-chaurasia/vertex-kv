@@ -41,6 +41,53 @@ std::chrono::milliseconds Election::timeUntilTimeout() const {
   return currentTimeout_ - elapsed;
 }
 
+void Election::noteLeaderContact() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  lastLeaderContact_ = std::chrono::steady_clock::now();
+  hadLeaderContact_ = true;
+}
+
+bool Election::recentlyHeardFromLeader() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!hadLeaderContact_) {
+    return false;
+  }
+  auto since = std::chrono::steady_clock::now() - lastLeaderContact_;
+  return since < currentTimeout_;
+}
+
+bool Election::runPreVote(uint64_t prospectiveTerm, uint64_t lastLogIndex,
+                          uint64_t lastLogTerm,
+                          const VoteCallback &requestVote) {
+  LOG_DEBUG << "Running pre-vote for prospective term " << prospectiveTerm;
+
+  // We would vote for ourselves in the real election, so we count as one.
+  int granted = 1;
+
+  std::vector<std::future<bool>> pending;
+  pending.reserve(peerIds_.size());
+
+  for (uint32_t peerId : peerIds_) {
+    pending.push_back(std::async(std::launch::async, [&, peerId]() {
+      return requestVote(peerId, prospectiveTerm, lastLogIndex, lastLogTerm,
+                         /*preVote=*/true);
+    }));
+  }
+
+  for (auto &future : pending) {
+    if (future.get()) {
+      granted++;
+    }
+  }
+
+  bool wouldWin = granted >= votesNeeded_;
+  if (!wouldWin) {
+    LOG_DEBUG << "Pre-vote failed with " << granted << " of " << votesNeeded_
+              << " needed; staying a follower without touching the term";
+  }
+  return wouldWin;
+}
+
 bool Election::startElection(uint64_t newTerm, uint64_t lastLogIndex,
                              uint64_t lastLogTerm,
                              const VoteCallback &requestVote) {
@@ -58,7 +105,8 @@ bool Election::startElection(uint64_t newTerm, uint64_t lastLogIndex,
 
   for (uint32_t peerId : peerIds_) {
     pending.push_back(std::async(std::launch::async, [&, peerId]() {
-      return requestVote(peerId, newTerm, lastLogIndex, lastLogTerm);
+      return requestVote(peerId, newTerm, lastLogIndex, lastLogTerm,
+                         /*preVote=*/false);
     }));
   }
 

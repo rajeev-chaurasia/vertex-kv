@@ -32,7 +32,7 @@ public:
   // Request vote from a peer
   // Returns true if RPC succeeded and vote was granted
   bool requestVote(uint32_t peerId, uint64_t term, uint32_t candidateId,
-                   uint64_t lastLogIndex, uint64_t lastLogTerm,
+                   uint64_t lastLogIndex, uint64_t lastLogTerm, bool preVote,
                    uint64_t &responseTerm, bool &voteGranted);
 
   // Send AppendEntries to a peer

@@ -11,6 +11,7 @@ A high-performance distributed Key-Value store built in C++ with LSM-Tree intern
 - **Bloom Filters**: Probabilistic membership testing to reduce unnecessary disk reads
 - **Leveled Compaction**: Background merging with tombstone cleanup and duplicate removal
 - **Raft Consensus**: Fault-tolerant leader election and log replication, with term, vote and log entries persisted before they are acted on
+- **Pre-Vote and CheckQuorum**: a partitioned or rejoining node cannot inflate its term and depose a healthy leader, and a leader that loses its quorum steps down on its own
 - **Linearizable reads and writes**: a write returns only once its entry is committed and applied; reads are served only by a leader that has confirmed its quorum
 - **gRPC API**: Client-facing KV operations with streaming range scans
 - **Web Dashboard**: Real-time visualization of cluster status, Raft elections, and performance metrics
@@ -175,6 +176,36 @@ assumes a vote survives a crash.
 is **not durable** — data reaches the page cache only, so it survives a process
 crash but not a machine crash.
 
+### Election stability
+
+Two extensions from the Raft dissertation, both standard in production
+implementations, address liveness problems the core algorithm has under partial
+partitions:
+
+**Pre-Vote.** Before incrementing its term, a candidate runs a trial election
+asking only whether it *would* win. A node that cannot win -- because it is
+partitioned, or because a healthy leader already exists -- stays a follower and
+leaves its term alone. Without this, an isolated node campaigns repeatedly and
+climbs to an ever-higher term (measured here: term 1 to 14 in three seconds);
+when it rejoins, that term obliges a working leader to step down. One flapping
+node could unseat a healthy cluster indefinitely.
+
+A follower refuses pre-votes outright while a leader is known to be alive,
+regardless of the candidate's log. This covers asymmetric partitions, where a
+node cannot hear the leader but everyone else can. "A leader is alive" includes
+being that leader -- a leader that only asks whether it has *heard from* a
+leader exempts itself and will help a rejoining node depose it.
+
+**CheckQuorum.** A partitioned leader has nothing arriving to tell it that it
+has been deposed, so it must notice on its own: if it has not heard from a
+majority within an election timeout, it returns to being a follower.
+
+Replication is driven by one loop per peer, so an unreachable follower cannot
+affect how often any other follower is contacted. A single round over all peers
+that waits for each of them lets one dead node collapse the heartbeat cadence
+seen by healthy ones -- measured at a 3x drop -- which in turn causes the
+spurious elections these mechanisms exist to prevent.
+
 ### Consistency
 
 Writes are linearizable. A write is proposed to Raft and returns only once that
@@ -275,3 +306,6 @@ Notable properties under test:
 - a granted vote survives a crash, so a node cannot vote twice in one term
 - a partitioned leader does not acknowledge writes it cannot commit
 - a torn or corrupt Raft log tail loads its valid prefix instead of crashing
+- an isolated node does not inflate its term, and does not depose the leader on rejoining
+- a leader that cannot reach a quorum steps down without being told
+- one unreachable follower does not change how often healthy followers are contacted

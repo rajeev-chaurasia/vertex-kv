@@ -58,8 +58,9 @@ inline constexpr VoteRequest::Impl_::Impl_(
       : _cached_size_{0},
         term_{::uint64_t{0u}},
         last_log_index_{::uint64_t{0u}},
-        last_log_term_{::uint64_t{0u}},
-        candidate_id_{0u} {}
+        candidate_id_{0u},
+        pre_vote_{false},
+        last_log_term_{::uint64_t{0u}} {}
 
 template <typename>
 PROTOBUF_CONSTEXPR VoteRequest::VoteRequest(::_pbi::ConstantInitialized)
@@ -236,15 +237,17 @@ const ::uint32_t
         protodesc_cold) = {
         0x081, // bitmap
         PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteRequest, _impl_._has_bits_),
-        7, // hasbit index offset
+        8, // hasbit index offset
         PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteRequest, _impl_.term_),
         PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteRequest, _impl_.candidate_id_),
         PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteRequest, _impl_.last_log_index_),
         PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteRequest, _impl_.last_log_term_),
+        PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteRequest, _impl_.pre_vote_),
         0,
-        3,
-        1,
         2,
+        1,
+        4,
+        3,
         0x081, // bitmap
         PROTOBUF_FIELD_OFFSET(::vertex::raft::VoteResponse, _impl_._has_bits_),
         5, // hasbit index offset
@@ -314,12 +317,12 @@ const ::uint32_t
 static const ::_pbi::MigrationSchema
     schemas[] ABSL_ATTRIBUTE_SECTION_VARIABLE(protodesc_cold) = {
         {0, sizeof(::vertex::raft::VoteRequest)},
-        {11, sizeof(::vertex::raft::VoteResponse)},
-        {18, sizeof(::vertex::raft::AppendRequest)},
-        {33, sizeof(::vertex::raft::AppendResponse)},
-        {42, sizeof(::vertex::raft::LogEntry)},
-        {51, sizeof(::vertex::raft::SnapshotChunk)},
-        {68, sizeof(::vertex::raft::SnapshotResponse)},
+        {13, sizeof(::vertex::raft::VoteResponse)},
+        {20, sizeof(::vertex::raft::AppendRequest)},
+        {35, sizeof(::vertex::raft::AppendResponse)},
+        {44, sizeof(::vertex::raft::LogEntry)},
+        {53, sizeof(::vertex::raft::SnapshotChunk)},
+        {70, sizeof(::vertex::raft::SnapshotResponse)},
 };
 static const ::_pb::Message* PROTOBUF_NONNULL const file_default_instances[] = {
     &::vertex::raft::_VoteRequest_default_instance_._instance,
@@ -332,36 +335,36 @@ static const ::_pb::Message* PROTOBUF_NONNULL const file_default_instances[] = {
 };
 const char descriptor_table_protodef_raft_5fservice_2eproto[] ABSL_ATTRIBUTE_SECTION_VARIABLE(
     protodesc_cold) = {
-    "\n\022raft_service.proto\022\013vertex.raft\"`\n\013Vot"
+    "\n\022raft_service.proto\022\013vertex.raft\"r\n\013Vot"
     "eRequest\022\014\n\004term\030\001 \001(\004\022\024\n\014candidate_id\030\002"
     " \001(\r\022\026\n\016last_log_index\030\003 \001(\004\022\025\n\rlast_log"
-    "_term\030\004 \001(\004\"2\n\014VoteResponse\022\014\n\004term\030\001 \001("
-    "\004\022\024\n\014vote_granted\030\002 \001(\010\"\236\001\n\rAppendReques"
-    "t\022\014\n\004term\030\001 \001(\004\022\021\n\tleader_id\030\002 \001(\r\022\026\n\016pr"
-    "ev_log_index\030\003 \001(\004\022\025\n\rprev_log_term\030\004 \001("
-    "\004\022&\n\007entries\030\005 \003(\0132\025.vertex.raft.LogEntr"
-    "y\022\025\n\rleader_commit\030\006 \001(\004\"D\n\016AppendRespon"
-    "se\022\014\n\004term\030\001 \001(\004\022\017\n\007success\030\002 \001(\010\022\023\n\013mat"
-    "ch_index\030\003 \001(\004\"8\n\010LogEntry\022\014\n\004term\030\001 \001(\004"
-    "\022\r\n\005index\030\002 \001(\004\022\017\n\007command\030\003 \001(\014\"\225\001\n\rSna"
-    "pshotChunk\022\014\n\004term\030\001 \001(\004\022\021\n\tleader_id\030\002 "
-    "\001(\r\022\033\n\023last_included_index\030\003 \001(\004\022\032\n\022last"
-    "_included_term\030\004 \001(\004\022\016\n\006offset\030\005 \001(\004\022\014\n\004"
-    "data\030\006 \001(\014\022\014\n\004done\030\007 \001(\010\"1\n\020SnapshotResp"
-    "onse\022\014\n\004term\030\001 \001(\004\022\017\n\007success\030\002 \001(\0102\357\001\n\013"
-    "RaftService\022B\n\013RequestVote\022\030.vertex.raft"
-    ".VoteRequest\032\031.vertex.raft.VoteResponse\022"
-    "L\n\rAppendEntries\022\032.vertex.raft.AppendReq"
-    "uest\032\033.vertex.raft.AppendResponse(\0010\001\022N\n"
-    "\017InstallSnapshot\022\032.vertex.raft.SnapshotC"
-    "hunk\032\035.vertex.raft.SnapshotResponse(\001B\003\370"
-    "\001\001b\006proto3"
+    "_term\030\004 \001(\004\022\020\n\010pre_vote\030\005 \001(\010\"2\n\014VoteRes"
+    "ponse\022\014\n\004term\030\001 \001(\004\022\024\n\014vote_granted\030\002 \001("
+    "\010\"\236\001\n\rAppendRequest\022\014\n\004term\030\001 \001(\004\022\021\n\tlea"
+    "der_id\030\002 \001(\r\022\026\n\016prev_log_index\030\003 \001(\004\022\025\n\r"
+    "prev_log_term\030\004 \001(\004\022&\n\007entries\030\005 \003(\0132\025.v"
+    "ertex.raft.LogEntry\022\025\n\rleader_commit\030\006 \001"
+    "(\004\"D\n\016AppendResponse\022\014\n\004term\030\001 \001(\004\022\017\n\007su"
+    "ccess\030\002 \001(\010\022\023\n\013match_index\030\003 \001(\004\"8\n\010LogE"
+    "ntry\022\014\n\004term\030\001 \001(\004\022\r\n\005index\030\002 \001(\004\022\017\n\007com"
+    "mand\030\003 \001(\014\"\225\001\n\rSnapshotChunk\022\014\n\004term\030\001 \001"
+    "(\004\022\021\n\tleader_id\030\002 \001(\r\022\033\n\023last_included_i"
+    "ndex\030\003 \001(\004\022\032\n\022last_included_term\030\004 \001(\004\022\016"
+    "\n\006offset\030\005 \001(\004\022\014\n\004data\030\006 \001(\014\022\014\n\004done\030\007 \001"
+    "(\010\"1\n\020SnapshotResponse\022\014\n\004term\030\001 \001(\004\022\017\n\007"
+    "success\030\002 \001(\0102\357\001\n\013RaftService\022B\n\013Request"
+    "Vote\022\030.vertex.raft.VoteRequest\032\031.vertex."
+    "raft.VoteResponse\022L\n\rAppendEntries\022\032.ver"
+    "tex.raft.AppendRequest\032\033.vertex.raft.App"
+    "endResponse(\0010\001\022N\n\017InstallSnapshot\022\032.ver"
+    "tex.raft.SnapshotChunk\032\035.vertex.raft.Sna"
+    "pshotResponse(\001B\003\370\001\001b\006proto3"
 };
 static ::absl::once_flag descriptor_table_raft_5fservice_2eproto_once;
 PROTOBUF_CONSTINIT const ::_pbi::DescriptorTable descriptor_table_raft_5fservice_2eproto = {
     false,
     false,
-    930,
+    948,
     descriptor_table_protodef_raft_5fservice_2eproto,
     "raft_service.proto",
     &descriptor_table_raft_5fservice_2eproto_once,
@@ -416,9 +419,9 @@ inline void VoteRequest::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
   ::memset(reinterpret_cast<char*>(&_impl_) +
                offsetof(Impl_, term_),
            0,
-           offsetof(Impl_, candidate_id_) -
+           offsetof(Impl_, last_log_term_) -
                offsetof(Impl_, term_) +
-               sizeof(Impl_::candidate_id_));
+               sizeof(Impl_::last_log_term_));
 }
 VoteRequest::~VoteRequest() {
   // @@protoc_insertion_point(destructor:vertex.raft.VoteRequest)
@@ -477,16 +480,16 @@ VoteRequest::GetClassData() const {
   return VoteRequest_class_data_.base();
 }
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<2, 4, 0, 0, 2>
+const ::_pbi::TcParseTable<3, 5, 0, 0, 2>
 VoteRequest::_table_ = {
   {
     PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_._has_bits_),
     0, // no _extensions_
-    4, 24,  // max_field_number, fast_idx_mask
+    5, 56,  // max_field_number, fast_idx_mask
     offsetof(decltype(_table_), field_lookup_table),
-    4294967280,  // skipmap
+    4294967264,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    4,  // num_field_entries
+    5,  // num_field_entries
     0,  // num_aux_entries
     offsetof(decltype(_table_), field_names),  // no aux_entries
     VoteRequest_class_data_.base(),
@@ -496,33 +499,42 @@ VoteRequest::_table_ = {
     ::_pbi::TcParser::GetTable<::vertex::raft::VoteRequest>(),  // to_prefetch
     #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
   }, {{
-    // uint64 last_log_term = 4;
-    {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(VoteRequest, _impl_.last_log_term_), 2>(),
-     {32, 2, 0,
-      PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_term_)}},
+    {::_pbi::TcParser::MiniParse, {}},
     // uint64 term = 1;
     {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(VoteRequest, _impl_.term_), 0>(),
      {8, 0, 0,
       PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.term_)}},
     // uint32 candidate_id = 2;
-    {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(VoteRequest, _impl_.candidate_id_), 3>(),
-     {16, 3, 0,
+    {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(VoteRequest, _impl_.candidate_id_), 2>(),
+     {16, 2, 0,
       PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.candidate_id_)}},
     // uint64 last_log_index = 3;
     {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(VoteRequest, _impl_.last_log_index_), 1>(),
      {24, 1, 0,
       PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_index_)}},
+    // uint64 last_log_term = 4;
+    {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(VoteRequest, _impl_.last_log_term_), 4>(),
+     {32, 4, 0,
+      PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_term_)}},
+    // bool pre_vote = 5;
+    {::_pbi::TcParser::SingularVarintNoZag1<bool, offsetof(VoteRequest, _impl_.pre_vote_), 3>(),
+     {40, 3, 0,
+      PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.pre_vote_)}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
   }}, {{
     65535, 65535
   }}, {{
     // uint64 term = 1;
     {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.term_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt64)},
     // uint32 candidate_id = 2;
-    {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.candidate_id_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt32)},
+    {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.candidate_id_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt32)},
     // uint64 last_log_index = 3;
     {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_index_), _Internal::kHasBitsOffset + 1, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt64)},
     // uint64 last_log_term = 4;
-    {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_term_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt64)},
+    {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_term_), _Internal::kHasBitsOffset + 4, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt64)},
+    // bool pre_vote = 5;
+    {PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.pre_vote_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kBool)},
   }},
   // no aux_entries
   {{
@@ -536,10 +548,10 @@ PROTOBUF_NOINLINE void VoteRequest::Clear() {
   (void) cached_has_bits;
 
   cached_has_bits = _impl_._has_bits_[0];
-  if (BatchCheckHasBit(cached_has_bits, 0x0000000fU)) {
+  if (BatchCheckHasBit(cached_has_bits, 0x0000001fU)) {
     ::memset(&_impl_.term_, 0, static_cast<::size_t>(
-        reinterpret_cast<char*>(&_impl_.candidate_id_) -
-        reinterpret_cast<char*>(&_impl_.term_)) + sizeof(_impl_.candidate_id_));
+        reinterpret_cast<char*>(&_impl_.last_log_term_) -
+        reinterpret_cast<char*>(&_impl_.term_)) + sizeof(_impl_.last_log_term_));
   }
   _impl_._has_bits_.Clear();
   _internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
@@ -574,7 +586,7 @@ PROTOBUF_NOINLINE void VoteRequest::Clear() {
   }
 
   // uint32 candidate_id = 2;
-  if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+  if (CheckHasBit(cached_has_bits, 0x00000004U)) {
     if (this_._internal_candidate_id() != 0) {
       target = stream->EnsureSpace(target);
       target = ::_pbi::WireFormatLite::WriteUInt32ToArray(
@@ -592,11 +604,20 @@ PROTOBUF_NOINLINE void VoteRequest::Clear() {
   }
 
   // uint64 last_log_term = 4;
-  if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+  if (CheckHasBit(cached_has_bits, 0x00000010U)) {
     if (this_._internal_last_log_term() != 0) {
       target = stream->EnsureSpace(target);
       target = ::_pbi::WireFormatLite::WriteUInt64ToArray(
           4, this_._internal_last_log_term(), target);
+    }
+  }
+
+  // bool pre_vote = 5;
+  if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+    if (this_._internal_pre_vote() != 0) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteBoolToArray(
+          5, this_._internal_pre_vote(), target);
     }
   }
 
@@ -625,7 +646,7 @@ PROTOBUF_NOINLINE void VoteRequest::Clear() {
 
   ::_pbi::Prefetch5LinesFrom7Lines(&this_);
   cached_has_bits = this_._impl_._has_bits_[0];
-  if (BatchCheckHasBit(cached_has_bits, 0x0000000fU)) {
+  if (BatchCheckHasBit(cached_has_bits, 0x0000001fU)) {
     // uint64 term = 1;
     if (CheckHasBit(cached_has_bits, 0x00000001U)) {
       if (this_._internal_term() != 0) {
@@ -640,18 +661,24 @@ PROTOBUF_NOINLINE void VoteRequest::Clear() {
             this_._internal_last_log_index());
       }
     }
-    // uint64 last_log_term = 4;
-    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
-      if (this_._internal_last_log_term() != 0) {
-        total_size += ::_pbi::WireFormatLite::UInt64SizePlusOne(
-            this_._internal_last_log_term());
-      }
-    }
     // uint32 candidate_id = 2;
-    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
       if (this_._internal_candidate_id() != 0) {
         total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(
             this_._internal_candidate_id());
+      }
+    }
+    // bool pre_vote = 5;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      if (this_._internal_pre_vote() != 0) {
+        total_size += 2;
+      }
+    }
+    // uint64 last_log_term = 4;
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      if (this_._internal_last_log_term() != 0) {
+        total_size += ::_pbi::WireFormatLite::UInt64SizePlusOne(
+            this_._internal_last_log_term());
       }
     }
   }
@@ -673,7 +700,7 @@ void VoteRequest::MergeImpl(::google::protobuf::MessageLite& to_msg,
   (void)cached_has_bits;
 
   cached_has_bits = from._impl_._has_bits_[0];
-  if (BatchCheckHasBit(cached_has_bits, 0x0000000fU)) {
+  if (BatchCheckHasBit(cached_has_bits, 0x0000001fU)) {
     if (CheckHasBit(cached_has_bits, 0x00000001U)) {
       if (from._internal_term() != 0) {
         _this->_impl_.term_ = from._impl_.term_;
@@ -685,13 +712,18 @@ void VoteRequest::MergeImpl(::google::protobuf::MessageLite& to_msg,
       }
     }
     if (CheckHasBit(cached_has_bits, 0x00000004U)) {
-      if (from._internal_last_log_term() != 0) {
-        _this->_impl_.last_log_term_ = from._impl_.last_log_term_;
+      if (from._internal_candidate_id() != 0) {
+        _this->_impl_.candidate_id_ = from._impl_.candidate_id_;
       }
     }
     if (CheckHasBit(cached_has_bits, 0x00000008U)) {
-      if (from._internal_candidate_id() != 0) {
-        _this->_impl_.candidate_id_ = from._impl_.candidate_id_;
+      if (from._internal_pre_vote() != 0) {
+        _this->_impl_.pre_vote_ = from._impl_.pre_vote_;
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      if (from._internal_last_log_term() != 0) {
+        _this->_impl_.last_log_term_ = from._impl_.last_log_term_;
       }
     }
   }
@@ -713,8 +745,8 @@ void VoteRequest::InternalSwap(VoteRequest* PROTOBUF_RESTRICT PROTOBUF_NONNULL o
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
   ::google::protobuf::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.candidate_id_)
-      + sizeof(VoteRequest::_impl_.candidate_id_)
+      PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.last_log_term_)
+      + sizeof(VoteRequest::_impl_.last_log_term_)
       - PROTOBUF_FIELD_OFFSET(VoteRequest, _impl_.term_)>(
           reinterpret_cast<char*>(&_impl_.term_),
           reinterpret_cast<char*>(&other->_impl_.term_));

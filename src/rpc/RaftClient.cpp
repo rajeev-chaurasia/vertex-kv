@@ -50,8 +50,8 @@ std::vector<uint32_t> RaftClient::getPeerIds() const {
 
 bool RaftClient::requestVote(uint32_t peerId, uint64_t term,
                              uint32_t candidateId, uint64_t lastLogIndex,
-                             uint64_t lastLogTerm, uint64_t &responseTerm,
-                             bool &voteGranted) {
+                             uint64_t lastLogTerm, bool preVote,
+                             uint64_t &responseTerm, bool &voteGranted) {
   auto conn = getConnection(peerId);
 
   if (!conn || !conn->stub) {
@@ -65,6 +65,7 @@ bool RaftClient::requestVote(uint32_t peerId, uint64_t term,
   request.set_candidate_id(candidateId);
   request.set_last_log_index(lastLogIndex);
   request.set_last_log_term(lastLogTerm);
+  request.set_pre_vote(preVote);
 
   // Set deadline
   grpc::ClientContext context;

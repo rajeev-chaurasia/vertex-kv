@@ -38,7 +38,8 @@ TEST_F(RaftHardStateTest, GrantedVoteSurvivesWithoutGracefulShutdown) {
 
     uint64_t responseTerm = 0;
     bool granted = false;
-    node.handleRequestVote(kTerm, kCandidate, 0, 0, responseTerm, granted);
+    node.handleRequestVote(kTerm, kCandidate, 0, 0, /*preVote=*/false,
+                              responseTerm, granted);
 
     ASSERT_TRUE(granted) << "precondition: the vote is granted";
     EXPECT_EQ(node.currentTerm(), kTerm);
@@ -56,8 +57,8 @@ TEST_F(RaftHardStateTest, GrantedVoteSurvivesWithoutGracefulShutdown) {
   // leader for term 7.
   uint64_t responseTerm = 0;
   bool granted = true;
-  restarted.handleRequestVote(kTerm, /*candidateId=*/3, 0, 0, responseTerm,
-                              granted);
+  restarted.handleRequestVote(kTerm, /*candidateId=*/3, 0, 0,
+                              /*preVote=*/false, responseTerm, granted);
 
   EXPECT_FALSE(granted)
       << "node double-voted in term " << kTerm << " after restart";
@@ -69,7 +70,8 @@ TEST_F(RaftHardStateTest, SameCandidateMayRetryInTheSameTerm) {
     node.loadState(statePath);
     uint64_t responseTerm = 0;
     bool granted = false;
-    node.handleRequestVote(4, 2, 0, 0, responseTerm, granted);
+    node.handleRequestVote(4, 2, 0, 0, /*preVote=*/false,
+                              responseTerm, granted);
     ASSERT_TRUE(granted);
   }
 
@@ -80,7 +82,8 @@ TEST_F(RaftHardStateTest, SameCandidateMayRetryInTheSameTerm) {
   // double vote.
   uint64_t responseTerm = 0;
   bool granted = false;
-  restarted.handleRequestVote(4, 2, 0, 0, responseTerm, granted);
+  restarted.handleRequestVote(4, 2, 0, 0, /*preVote=*/false,
+                              responseTerm, granted);
   EXPECT_TRUE(granted);
 }
 
@@ -104,7 +107,8 @@ TEST_F(RaftHardStateTest, TermFromAppendEntriesIsDurable) {
   // Having already reached term 9, a stale candidate at term 8 is refused.
   uint64_t responseTerm = 0;
   bool granted = true;
-  restarted.handleRequestVote(8, 3, 0, 0, responseTerm, granted);
+  restarted.handleRequestVote(8, 3, 0, 0, /*preVote=*/false,
+                              responseTerm, granted);
   EXPECT_FALSE(granted) << "accepted a vote request from a stale term";
 }
 
@@ -132,7 +136,8 @@ TEST_F(RaftHardStateTest, ReplicatedEntriesSurviveRestart) {
   uint64_t responseTerm = 0;
   bool granted = true;
   restarted.handleRequestVote(4, /*candidateId=*/3, /*lastLogIndex=*/0,
-                              /*lastLogTerm=*/0, responseTerm, granted);
+                              /*lastLogTerm=*/0, /*preVote=*/false,
+                              responseTerm, granted);
   EXPECT_FALSE(granted)
       << "voted for a candidate with a shorter log; our log was lost";
 }
@@ -149,7 +154,8 @@ TEST_F(RaftHardStateTest, TruncatedStateFileIsIgnored) {
     node.loadState(statePath);
     uint64_t responseTerm = 0;
     bool granted = false;
-    node.handleRequestVote(5, 2, 0, 0, responseTerm, granted);
+    node.handleRequestVote(5, 2, 0, 0, /*preVote=*/false,
+                              responseTerm, granted);
   }
 
   fs::resize_file(statePath, 3);

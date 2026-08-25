@@ -133,22 +133,20 @@ void RaftNode::electionLoop() {
 
     // Timeout elapsed
     if (state_ == RaftState::LEADER) {
-      // Leaders don't need to trigger elections
+      // Leaders do not campaign, but they must notice if they have lost the
+      // cluster underneath them.
+      checkQuorumOrStepDown();
       election_->resetTimer();
       continue;
     }
 
-    // Start election
-    becomeCandidate();
-
-    uint64_t term = currentTerm_;
     uint64_t lastLogIndex = log_.lastIndex();
     uint64_t lastLogTerm = log_.lastTerm();
+    uint64_t prospectiveTerm = currentTerm_.load() + 1;
 
-    // Request votes from peers
-    auto voteCallback = [this, term](uint32_t peerId, uint64_t electionTerm,
-                                     uint64_t lastIdx,
-                                     uint64_t lastTerm) -> bool {
+    auto voteCallback = [this](uint32_t peerId, uint64_t electionTerm,
+                               uint64_t lastIdx, uint64_t lastTerm,
+                               bool preVote) -> bool {
       if (!requestVoteRPC_)
         return false;
 
@@ -156,9 +154,11 @@ void RaftNode::electionLoop() {
       bool granted = false;
 
       bool ok = requestVoteRPC_(peerId, electionTerm, nodeId_, lastIdx,
-                                lastTerm, responseTerm, granted);
+                                lastTerm, preVote, responseTerm, granted);
 
-      if (ok && responseTerm > currentTerm_) {
+      // A pre-vote reply must never move our term. Reacting to it would
+      // reintroduce exactly the disruption pre-vote exists to prevent.
+      if (ok && !preVote && responseTerm > currentTerm_) {
         becomeFollower(responseTerm);
         return false;
       }
@@ -166,12 +166,55 @@ void RaftNode::electionLoop() {
       return ok && granted;
     };
 
+    // Trial election first. If we could not win, stay a follower and leave the
+    // term alone -- a partitioned or rejoining node must not be able to unseat
+    // a healthy leader simply by campaigning.
+    if (!election_->runPreVote(prospectiveTerm, lastLogIndex, lastLogTerm,
+                               voteCallback)) {
+      election_->resetTimer();
+      continue;
+    }
+
+    // The pre-vote says a majority would elect us, so campaign for real.
+    becomeCandidate();
+
+    uint64_t term = currentTerm_;
+    lastLogIndex = log_.lastIndex();
+    lastLogTerm = log_.lastTerm();
+
     bool won =
         election_->startElection(term, lastLogIndex, lastLogTerm, voteCallback);
 
     if (won && state_ == RaftState::CANDIDATE && currentTerm_ == term) {
       becomeLeader();
     }
+  }
+}
+
+void RaftNode::checkQuorumOrStepDown() {
+  if (peerIds_.empty()) {
+    return; // a single node is its own quorum
+  }
+
+  auto electionTimeout =
+      std::chrono::milliseconds(Config::instance().electionTimeoutMinMs());
+  auto now = std::chrono::steady_clock::now();
+
+  size_t reachable = 1; // ourselves
+  {
+    std::lock_guard<std::mutex> lock(contactMutex_);
+    for (const auto &[peerId, when] : lastPeerContact_) {
+      if (now - when < electionTimeout) {
+        reachable++;
+      }
+    }
+  }
+
+  size_t needed = (peerIds_.size() + 1) / 2 + 1;
+  if (reachable < needed) {
+    LOG_WARN << "Stepping down: heard from " << reachable << " of " << needed
+             << " needed within the election timeout";
+    becomeFollower(currentTerm_.load());
   }
 }
 
@@ -196,6 +239,13 @@ void RaftNode::peerLoop(uint32_t peerId, uint64_t term) {
     if (ok && responseTerm > currentTerm_) {
       becomeFollower(responseTerm);
       return false;
+    }
+
+    if (ok) {
+      // Any response at all proves the peer is reachable, which is what
+      // CheckQuorum needs to know.
+      std::lock_guard<std::mutex> lock(contactMutex_);
+      lastPeerContact_[p] = std::chrono::steady_clock::now();
     }
 
     return ok && success;
@@ -429,7 +479,41 @@ ProposeResult RaftNode::propose(const std::string &command) {
 
 void RaftNode::handleRequestVote(uint64_t term, uint32_t candidateId,
                                  uint64_t lastLogIndex, uint64_t lastLogTerm,
-                                 uint64_t &responseTerm, bool &voteGranted) {
+                                 bool preVote, uint64_t &responseTerm,
+                                 bool &voteGranted) {
+  // A pre-vote is answered without mutating anything. It is a question, not a
+  // ballot: no term bump, no votedFor, no persistence. Treating it as a real
+  // vote would defeat the entire mechanism, since the term bump is precisely
+  // the disruption being avoided.
+  if (preVote) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    responseTerm = currentTerm_;
+
+    if (term <= currentTerm_) {
+      voteGranted = false;
+      return;
+    }
+
+    // Leader stickiness: refuse while a leader is known to be alive, however
+    // good the candidate's log is. Otherwise a node whose own link to the
+    // leader is broken could still gather pre-votes from healthy followers and
+    // unseat a leader that is working fine for everyone else.
+    //
+    // "A leader is alive" includes us being that leader. Asking only whether we
+    // have *heard from* a leader silently exempts the leader itself, which then
+    // cheerfully helps a rejoining node depose it. A leader that has genuinely
+    // lost its quorum steps down first (CheckQuorum) and can grant afterwards.
+    if (state_ == RaftState::LEADER || election_->recentlyHeardFromLeader()) {
+      LOG_DEBUG << "Refusing pre-vote to " << candidateId
+                << ": still hearing from the current leader";
+      voteGranted = false;
+      return;
+    }
+
+    voteGranted = !log_.isAtLeastAsUpToDate(lastLogTerm, lastLogIndex);
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(mutex_);
 
   // If term > currentTerm, step down
@@ -487,6 +571,7 @@ void RaftNode::handleAppendEntries(uint64_t term, uint32_t leaderId,
 
   // Valid leader - reset election timer and update state
   election_->resetTimer();
+  election_->noteLeaderContact();
 
   if (term > currentTerm_ || state_ != RaftState::FOLLOWER) {
     currentTerm_ = term;

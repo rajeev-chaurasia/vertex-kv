@@ -102,10 +102,12 @@ int main(int argc, char *argv[]) {
     // Setup RequestVote RPC callback
     gRaft->setRequestVoteRPC([](uint32_t peerId, uint64_t term,
                                 uint32_t candidateId, uint64_t lastLogIndex,
-                                uint64_t lastLogTerm, uint64_t &responseTerm,
+                                uint64_t lastLogTerm, bool preVote,
+                                uint64_t &responseTerm,
                                 bool &voteGranted) -> bool {
       return gRaftClient->requestVote(peerId, term, candidateId, lastLogIndex,
-                                      lastLogTerm, responseTerm, voteGranted);
+                                      lastLogTerm, preVote, responseTerm,
+                                      voteGranted);
     });
 
     // Setup AppendEntries RPC callback

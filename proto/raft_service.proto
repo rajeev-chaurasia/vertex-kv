@@ -21,6 +21,16 @@ message VoteRequest {
     uint32 candidate_id = 2;
     uint64 last_log_index = 3;
     uint64 last_log_term = 4;
+
+    // Pre-vote: a trial election run BEFORE incrementing the term.
+    //
+    // A node that has been partitioned or is rejoining would otherwise campaign
+    // with an ever-higher term, and a healthy leader seeing that higher term is
+    // obliged to step down -- so a single flapping node can unseat a working
+    // cluster repeatedly. In a pre-vote round the candidate asks whether it
+    // *would* win without changing any term, and only campaigns for real if the
+    // answer is yes. Neither side updates its term from a pre-vote message.
+    bool pre_vote = 5;
 }
 
 message VoteResponse {

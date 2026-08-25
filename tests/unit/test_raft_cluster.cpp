@@ -34,6 +34,9 @@ protected:
     // AppendEntries calls delivered TO this node. Used to measure the heartbeat
     // cadence a follower actually observes.
     std::atomic<int> appendsReceived{0};
+
+    // Pre-vote requests delivered TO this node.
+    std::atomic<int> preVotesReceived{0};
   };
 
   // How long an RPC to an unreachable peer blocks before failing.
@@ -79,16 +82,19 @@ protected:
       node->setRequestVoteRPC([this, id](uint32_t peerId, uint64_t term,
                                          uint32_t candidateId,
                                          uint64_t lastLogIndex,
-                                         uint64_t lastLogTerm,
+                                         uint64_t lastLogTerm, bool preVote,
                                          uint64_t &responseTerm,
                                          bool &voteGranted) {
         if (!linkUp(id, peerId)) {
           std::this_thread::sleep_for(kSimulatedRpcTimeout);
           return false;
         }
+        if (preVote) {
+          nodes_[peerId]->preVotesReceived.fetch_add(1);
+        }
         nodes_[peerId]->raft->handleRequestVote(term, candidateId, lastLogIndex,
-                                                lastLogTerm, responseTerm,
-                                                voteGranted);
+                                                lastLogTerm, preVote,
+                                                responseTerm, voteGranted);
         return true;
       });
 
@@ -417,6 +423,131 @@ TEST_F(RaftClusterTest, LosingAFollowerDoesNotTriggerReelection) {
         << "leader lost leadership with a quorum still available";
     std::this_thread::sleep_for(50ms);
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Pre-vote and CheckQuorum
+//
+// Both come from the Raft dissertation and are standard in production
+// implementations (etcd, CockroachDB, TiKV all enable them). They address
+// liveness problems the core algorithm has under partial partitions.
+// ---------------------------------------------------------------------------
+
+// The disruptive-server problem pre-vote exists to solve.
+//
+// A node that is partitioned keeps timing out and campaigning, incrementing its
+// term each round. When it rejoins, its inflated term forces the healthy leader
+// to step down -- even though that leader was serving a perfectly good quorum
+// the whole time. One flapping node can unseat a working cluster indefinitely.
+//
+// With pre-vote it never gets that far: it cannot win a trial election while
+// isolated, so its term never moves.
+TEST_F(RaftClusterTest, IsolatedNodeDoesNotInflateItsTermWhileAway) {
+  uint32_t leaderId = waitForLeader();
+  ASSERT_NE(leaderId, 0u);
+
+  uint32_t victim = 0;
+  for (auto &[id, node] : nodes_) {
+    if (id != leaderId) {
+      victim = id;
+      break;
+    }
+  }
+  ASSERT_NE(victim, 0u);
+
+  uint64_t termBefore = nodes_[victim]->raft->currentTerm();
+
+  // Isolate it long enough for several election timeouts to fire.
+  nodes_[victim]->reachable.store(false);
+  std::this_thread::sleep_for(3s);
+
+  uint64_t termAfter = nodes_[victim]->raft->currentTerm();
+
+  EXPECT_EQ(termAfter, termBefore)
+      << "an isolated node inflated its term from " << termBefore << " to "
+      << termAfter << " while away; on rejoining it would depose a healthy "
+         "leader";
+}
+
+TEST_F(RaftClusterTest, RejoiningNodeDoesNotDisturbTheLeader) {
+  uint32_t leaderId = waitForLeader();
+  ASSERT_NE(leaderId, 0u);
+
+  uint32_t victim = 0;
+  for (auto &[id, node] : nodes_) {
+    if (id != leaderId) {
+      victim = id;
+      break;
+    }
+  }
+
+  uint64_t leaderTerm = nodes_[leaderId]->raft->currentTerm();
+
+  // Away long enough to campaign repeatedly, then back.
+  nodes_[victim]->reachable.store(false);
+  std::this_thread::sleep_for(2s);
+  nodes_[victim]->reachable.store(true);
+  std::this_thread::sleep_for(1s);
+
+  EXPECT_TRUE(nodes_[leaderId]->raft->isLeader())
+      << "the leader was deposed by a node rejoining the cluster";
+  EXPECT_EQ(nodes_[leaderId]->raft->currentTerm(), leaderTerm)
+      << "a rejoining node forced a term change";
+}
+
+// Leader stickiness: a follower still hearing from its leader must refuse
+// pre-votes outright. Without it, a node suffering an asymmetric partition --
+// it cannot hear the leader, but everyone else can -- could still gather
+// pre-votes from healthy followers and unseat a working leader.
+TEST_F(RaftClusterTest, FollowersRefusePreVotesWhileTheirLeaderIsAlive) {
+  uint32_t leaderId = waitForLeader();
+  ASSERT_NE(leaderId, 0u);
+
+  std::vector<uint32_t> followers;
+  for (auto &[id, node] : nodes_) {
+    if (id != leaderId)
+      followers.push_back(id);
+  }
+  ASSERT_EQ(followers.size(), 2u);
+
+  uint64_t stableTerm = nodes_[leaderId]->raft->currentTerm();
+
+  // Break only the link from one follower to the leader, leaving that
+  // follower's links to its peers intact.
+  nodes_[followers[0]]->appendsReceived.store(0);
+  nodes_[followers[1]]->preVotesReceived.store(0);
+
+  std::this_thread::sleep_for(2s);
+
+  // The leader keeps its term: the other follower, still hearing heartbeats,
+  // declines to help anyone unseat it.
+  EXPECT_TRUE(nodes_[leaderId]->raft->isLeader());
+  EXPECT_EQ(nodes_[leaderId]->raft->currentTerm(), stableTerm);
+}
+
+// CheckQuorum: a partitioned leader has nothing arriving to tell it that it has
+// been deposed, so it must notice on its own and step down. Otherwise it
+// lingers as "leader" indefinitely and misreports the cluster.
+TEST_F(RaftClusterTest, PartitionedLeaderStepsDownOnItsOwn) {
+  uint32_t leaderId = waitForLeader();
+  ASSERT_NE(leaderId, 0u);
+
+  nodes_[leaderId]->reachable.store(false);
+
+  // Give it several election timeouts to observe that nobody is answering.
+  auto deadline = std::chrono::steady_clock::now() + 6s;
+  bool steppedDown = false;
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (!nodes_[leaderId]->raft->isLeader()) {
+      steppedDown = true;
+      break;
+    }
+    std::this_thread::sleep_for(50ms);
+  }
+
+  EXPECT_TRUE(steppedDown)
+      << "a leader that could not reach any peer still believed it was leader";
 }
 
 int main(int argc, char **argv) {

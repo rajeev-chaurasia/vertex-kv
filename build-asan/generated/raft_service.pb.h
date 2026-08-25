@@ -443,8 +443,9 @@ class VoteRequest final : public ::google::protobuf::Message
   enum : int {
     kTermFieldNumber = 1,
     kLastLogIndexFieldNumber = 3,
-    kLastLogTermFieldNumber = 4,
     kCandidateIdFieldNumber = 2,
+    kPreVoteFieldNumber = 5,
+    kLastLogTermFieldNumber = 4,
   };
   // uint64 term = 1;
   void clear_term() ;
@@ -466,16 +467,6 @@ class VoteRequest final : public ::google::protobuf::Message
   void _internal_set_last_log_index(::uint64_t value);
 
   public:
-  // uint64 last_log_term = 4;
-  void clear_last_log_term() ;
-  ::uint64_t last_log_term() const;
-  void set_last_log_term(::uint64_t value);
-
-  private:
-  ::uint64_t _internal_last_log_term() const;
-  void _internal_set_last_log_term(::uint64_t value);
-
-  public:
   // uint32 candidate_id = 2;
   void clear_candidate_id() ;
   ::uint32_t candidate_id() const;
@@ -486,11 +477,31 @@ class VoteRequest final : public ::google::protobuf::Message
   void _internal_set_candidate_id(::uint32_t value);
 
   public:
+  // bool pre_vote = 5;
+  void clear_pre_vote() ;
+  bool pre_vote() const;
+  void set_pre_vote(bool value);
+
+  private:
+  bool _internal_pre_vote() const;
+  void _internal_set_pre_vote(bool value);
+
+  public:
+  // uint64 last_log_term = 4;
+  void clear_last_log_term() ;
+  ::uint64_t last_log_term() const;
+  void set_last_log_term(::uint64_t value);
+
+  private:
+  ::uint64_t _internal_last_log_term() const;
+  void _internal_set_last_log_term(::uint64_t value);
+
+  public:
   // @@protoc_insertion_point(class_scope:vertex.raft.VoteRequest)
  private:
   class _Internal;
   friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<2, 4,
+  static const ::google::protobuf::internal::TcParseTable<3, 5,
                                    0, 0,
                                    2>
       _table_;
@@ -514,8 +525,9 @@ class VoteRequest final : public ::google::protobuf::Message
     ::google::protobuf::internal::CachedSize _cached_size_;
     ::uint64_t term_;
     ::uint64_t last_log_index_;
-    ::uint64_t last_log_term_;
     ::uint32_t candidate_id_;
+    bool pre_vote_;
+    ::uint64_t last_log_term_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -1729,7 +1741,7 @@ inline void VoteRequest::clear_candidate_id() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.candidate_id_ = 0u;
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000008U);
+                  0x00000004U);
 }
 inline ::uint32_t VoteRequest::candidate_id() const {
   // @@protoc_insertion_point(field_get:vertex.raft.VoteRequest.candidate_id)
@@ -1737,7 +1749,7 @@ inline ::uint32_t VoteRequest::candidate_id() const {
 }
 inline void VoteRequest::set_candidate_id(::uint32_t value) {
   _internal_set_candidate_id(value);
-  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
   // @@protoc_insertion_point(field_set:vertex.raft.VoteRequest.candidate_id)
 }
 inline ::uint32_t VoteRequest::_internal_candidate_id() const {
@@ -1779,7 +1791,7 @@ inline void VoteRequest::clear_last_log_term() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.last_log_term_ = ::uint64_t{0u};
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000004U);
+                  0x00000010U);
 }
 inline ::uint64_t VoteRequest::last_log_term() const {
   // @@protoc_insertion_point(field_get:vertex.raft.VoteRequest.last_log_term)
@@ -1787,7 +1799,7 @@ inline ::uint64_t VoteRequest::last_log_term() const {
 }
 inline void VoteRequest::set_last_log_term(::uint64_t value) {
   _internal_set_last_log_term(value);
-  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
   // @@protoc_insertion_point(field_set:vertex.raft.VoteRequest.last_log_term)
 }
 inline ::uint64_t VoteRequest::_internal_last_log_term() const {
@@ -1797,6 +1809,31 @@ inline ::uint64_t VoteRequest::_internal_last_log_term() const {
 inline void VoteRequest::_internal_set_last_log_term(::uint64_t value) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.last_log_term_ = value;
+}
+
+// bool pre_vote = 5;
+inline void VoteRequest::clear_pre_vote() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.pre_vote_ = false;
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000008U);
+}
+inline bool VoteRequest::pre_vote() const {
+  // @@protoc_insertion_point(field_get:vertex.raft.VoteRequest.pre_vote)
+  return _internal_pre_vote();
+}
+inline void VoteRequest::set_pre_vote(bool value) {
+  _internal_set_pre_vote(value);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  // @@protoc_insertion_point(field_set:vertex.raft.VoteRequest.pre_vote)
+}
+inline bool VoteRequest::_internal_pre_vote() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.pre_vote_;
+}
+inline void VoteRequest::_internal_set_pre_vote(bool value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.pre_vote_ = value;
 }
 
 // -------------------------------------------------------------------
